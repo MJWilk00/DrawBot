@@ -24,16 +24,23 @@ void Grabber::update(const RobotView& robot, uint32_t nowMs) {
   if (frozen_ && robot.running) frozen_ = false;
   if (step_ < 0 || frozen_) return;
   const Pose& pose = kGrabAndHoist[step_];
+  if (settling_) {
+    // Hold firmly before lifting, and be fully over the back before letting go.
+    if (nowMs - movedAt_ < kSettleMs) return;
+    settling_ = false;
+    if (++step_ >= kPoses) {
+      step_ = -1;
+      finished_ = true;
+    }
+    return;
+  }
   const bool nearDrop = pose.arm == 100 && arm_ >= 80;
   if (nowMs - movedAt_ < (nearDrop ? kSlowStepMs : kStepMs)) return;
   movedAt_ = nowMs;
   arm_ = toward(arm_, pose.arm, 1);
   claw_ = toward(claw_, pose.claw, kClawPerStep);
   moveJoints(arm_, claw_);
-  if (arm_ == pose.arm && claw_ == pose.claw && ++step_ >= kPoses) {
-    step_ = -1;
-    finished_ = true;
-  }
+  settling_ = arm_ == pose.arm && claw_ == pose.claw;
 }
 
 }  // namespace drawbot

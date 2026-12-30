@@ -41,7 +41,8 @@ Low batteries make the servos slower, so tune with charged ones.
 ## 5. Grabber, once it is built
 
 - [ ] The arm moves to straight up as soon as the power comes on. Keep fingers clear.
-- [ ] Set the four pulse widths in `src/esp32/ServoGrabber.h`, with the arm unloaded. Find the claw's before attaching it: a wrong value can strain the gears.
+- [ ] Set the four pulse widths in `src/esp32/ServoGrabber.h`, with the arm unloaded. Start with the values given and widen them about 25 at a time. Stop as soon as a servo buzzes or stops turning, because going past its limit can strip the gears. If a joint moves the wrong way, swap its two values.
+- [ ] The arm needs at least 174 degrees of real swing from grab to drop. With less, the object can fall back on the arm. Don't use the grabber until it reaches that.
 - [ ] `kClawHold` in `src/core/Grabber.h`: just past touching the object. If the claw servo buzzes or gets warm, lower it.
 - [ ] `kGrabAtMm` in `src/core/Grabber.h`: the robot should stop with the object about 55 mm from the sensor plate, 8 mm either way. Check with a ruler.
 - [ ] Check that the raised or lowered arm never shows up in `distance_cm`. If it does, the robot thinks the way is blocked.

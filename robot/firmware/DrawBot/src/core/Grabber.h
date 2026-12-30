@@ -10,12 +10,13 @@ class Grabber : public Attachment {
  public:
   // From the first grabber design, not printed yet. 0 to 100 per joint:
   // arm 0 = down in front, 100 = over the back. Claw 0 = open, 100 = shut.
-  static const int kArmParked = 76;      // straight up, 136 of 180 degrees
+  static const int kArmParked = 78;      // straight up, 141 of 180 degrees
   static const int kClawHold = 80;       // TUNE just past touching the object
   // TUNE stop at this reading. The claw wants the object 55 mm from the sensor
   // plate, 8 mm either way, and the chip sits about 3 mm behind the plate.
   static const uint16_t kGrabAtMm = 59;
-  static const uint32_t kStepMs = 20;    // TUNE time to move the arm by 1
+  static const uint32_t kStepMs = 22;    // TUNE time to move the arm by 1 (1.8 degrees)
+  static const uint32_t kSettleMs = 300;   // let the servos catch up after a move
   static const int kClawPerStep = 4;     // the claw turns far less, so go faster
   static const uint32_t kSlowStepMs = 40;  // the last part of the swing over
 
@@ -52,6 +53,7 @@ class Grabber : public Attachment {
   bool ready_ = false, finished_ = false, frozen_ = false;
   int step_ = -1;
   int arm_ = kArmParked, claw_ = 100;
+  bool settling_ = false;
   uint32_t movedAt_ = 0;
 };
 
