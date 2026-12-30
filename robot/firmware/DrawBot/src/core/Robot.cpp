@@ -10,7 +10,8 @@ const char* stateText(RobotState s) {
     case RobotState::Following: return "following";
     case RobotState::Searching: return "searching";
     case RobotState::Blocked:   return "blocked";
-    case RobotState::Holding:   return "busy";
+    case RobotState::Approaching:
+    case RobotState::Holding:   return "busy";  // working with an attachment
     case RobotState::Lost:      return "lost";
     default:                    return "error";
   }
@@ -18,7 +19,7 @@ const char* stateText(RobotState s) {
 
 Robot::Robot(const Config& cfg, ColorSensor& color, DistanceSensor& distance, DriveTrain& wheels)
     : cfg_(cfg), colorSensor_(color), distanceSensor_(distance), wheels_(wheels),
-      follower_(cfg_), guard_(cfg_), attachmentCount_(0), state_(RobotState::Stopped),
+      follower_(cfg_), guard_(cfg_), grab_(cfg_), attachmentCount_(0), state_(RobotState::Stopped),
       fault_(""), wheelsReady_(false), raw_{0, 0, 0}, hasColor_(false),
       hasDistance_(false), view_{0, false, "none", {1, 1, 1}}, colorAt_(0), distanceAt_(0), stepAt_(0) {}
 
@@ -40,7 +41,8 @@ void Robot::update(uint32_t nowMs) {
     view_ = line_.look(raw_);
   }
   uint16_t mm;
-  if (distanceSensor_.read(mm)) {
+  const bool newDistance = distanceSensor_.read(mm);
+  if (newDistance) {
     hasDistance_ = true;
     distanceAt_ = nowMs;
     guard_.onReading(mm, nowMs);
@@ -62,17 +64,34 @@ void Robot::update(uint32_t nowMs) {
     wheels_.stop();
     return;
   }
-  if (guard_.blocked() || hold) {
+  const GrabRoutine::Phase phase =
+      grab_.update(guard_.blocked(), guard_.distanceMm(), newDistance, grabber(), nowMs);
+  const bool approach = phase == GrabRoutine::Phase::Approaching && !hold;
+  hold = hold || phase == GrabRoutine::Phase::Grabbing;
+  if (hold || (guard_.blocked() && !approach)) {
     wheels_.stop();
-    state_ = guard_.blocked() ? RobotState::Blocked : RobotState::Holding;
+    state_ = hold ? RobotState::Holding : RobotState::Blocked;
     follower_.resume();
     stepAt_ = nowMs;
     return;
+  }
+  if (approach && state_ != RobotState::Approaching) {
+    state_ = RobotState::Approaching;
+    follower_.resume();
+    stepAt_ = nowMs;
   }
   if (!newColor) return;  // keep the last wheel speeds until there is news
 
   Drive d = follower_.update(view_.match, view_.otherInk, nowMs - stepAt_);
   stepAt_ = nowMs;
+  if (approach) {
+    // Creep along the line. If the line is out of view, go straight instead of
+    // turning to search with an object right in front.
+    if (follower_.state() != LineFollower::State::Following)
+      d.left = d.right = cfg_.cruiseDrive;
+    wheels_.drive(d.left * cfg_.approachFactor, d.right * cfg_.approachFactor);
+    return;
+  }
   switch (follower_.state()) {
     case LineFollower::State::Following: state_ = RobotState::Following; break;
     case LineFollower::State::Searching: state_ = RobotState::Searching; break;
@@ -93,6 +112,7 @@ void Robot::start(uint32_t nowMs) {
   if (!hasDistance_ || nowMs - distanceAt_ > cfg_.distanceTimeoutMs) return setFault("distance sensor");
   fault_ = "";
   follower_.reset();
+  grab_.reset();
   stepAt_ = nowMs;
   state_ = RobotState::Following;
 }
@@ -110,6 +130,12 @@ bool Robot::attach(Attachment& a) {
   if (attachmentCount_ >= kMaxAttachments) return false;
   attachments_[attachmentCount_++] = &a;
   return true;
+}
+
+Attachment* Robot::grabber() const {
+  for (int i = 0; i < attachmentCount_; i++)
+    if (attachments_[i]->grabAtMm() > 0) return attachments_[i];
+  return nullptr;
 }
 
 bool Robot::runAttachment(const char* id, const char* action) {

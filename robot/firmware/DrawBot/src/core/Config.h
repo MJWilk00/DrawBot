@@ -31,6 +31,13 @@ struct Config {
   uint16_t resumeMm = 160;       // the way counts as clear beyond this...
   uint32_t resumeAfterMs = 700;  // ...once it has stayed clear this long
 
+  // Only with a grabber fitted: grab what stands still, leave alone what moves.
+  uint32_t watchMs = 3000;       // TUNE must stand still this long first
+  uint16_t steadyMm = 20;        // a bigger jump in distance means it moved
+  float approachFactor = 0.5f;   // TUNE share of normal speed when creeping up
+  uint32_t approachTimeoutMs = 8000;
+  int grabTries = 2;             // then wait until someone clears the way
+
   // A sensor silent for longer than this stops the robot with a fault.
   uint32_t colorTimeoutMs = 200;
   uint32_t distanceTimeoutMs = 300;

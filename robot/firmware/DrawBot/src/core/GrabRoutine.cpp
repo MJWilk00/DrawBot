@@ -1,0 +1,62 @@
+#include "GrabRoutine.h"
+
+namespace drawbot {
+
+void GrabRoutine::reset() {
+  phase_ = Phase::Idle;
+  referenceMm_ = 0;
+  since_ = 0;
+  tries_ = 0;
+}
+
+void GrabRoutine::watch(uint16_t mm, uint32_t nowMs) {
+  phase_ = Phase::Watching;
+  referenceMm_ = mm;
+  since_ = nowMs;
+}
+
+void GrabRoutine::giveUp(uint16_t mm, uint32_t nowMs) {
+  tries_++;
+  watch(mm, nowMs);
+}
+
+GrabRoutine::Phase GrabRoutine::update(bool blocked, uint16_t mm, bool fresh, Attachment* grabber,
+                                       uint32_t nowMs) {
+  if (phase_ == Phase::Grabbing) {
+    // Afterwards the usual rule applies: go on only once the way stays clear.
+    if (!grabber->holdsRobot()) giveUp(mm, nowMs);
+    return phase_;
+  }
+  if (!blocked || !grabber) {
+    reset();
+    return phase_;
+  }
+  if (phase_ == Phase::Idle) watch(mm, nowMs);
+  if (!fresh) return phase_;
+
+  const int change = int(mm) - int(referenceMm_);
+  if (phase_ == Phase::Watching) {
+    if (mm >= cfg_.resumeMm || change > cfg_.steadyMm || change < -int(cfg_.steadyMm)) {
+      watch(mm, nowMs);  // it moved or left: start watching again
+    } else if (nowMs - since_ >= cfg_.watchMs && tries_ < cfg_.grabTries && grabber->canGrab()) {
+      phase_ = Phase::Approaching;
+      referenceMm_ = mm;
+      since_ = nowMs;
+    }
+    return phase_;
+  }
+
+  // Approaching: the distance should shrink slowly and smoothly.
+  if (change > cfg_.steadyMm || change < -int(cfg_.steadyMm) ||
+      nowMs - since_ > cfg_.approachTimeoutMs) {
+    giveUp(mm, nowMs);
+  } else if (mm <= grabber->grabAtMm()) {
+    phase_ = Phase::Grabbing;
+    grabber->grab();
+  } else {
+    referenceMm_ = mm;
+  }
+  return phase_;
+}
+
+}  // namespace drawbot

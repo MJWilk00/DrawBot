@@ -1,6 +1,7 @@
 #pragma once
 #include "Attachment.h"
 #include "Config.h"
+#include "GrabRoutine.h"
 #include "Hardware.h"
 #include "LineColor.h"
 #include "LineFollower.h"
@@ -8,7 +9,7 @@
 
 namespace drawbot {
 
-enum class RobotState { Stopped, Following, Searching, Blocked, Holding, Lost, Error };
+enum class RobotState { Stopped, Following, Searching, Blocked, Approaching, Holding, Lost, Error };
 const char* stateText(RobotState s);
 
 // Connects sensors, behavior and wheels. Call update() as often as possible.
@@ -44,6 +45,7 @@ class Robot {
   void setFault(const char* why);
   void haltAll();
   bool still() const;
+  Attachment* grabber() const;
 
   const Config& cfg_;
   ColorSensor& colorSensor_;
@@ -52,6 +54,7 @@ class Robot {
   LineColor line_;
   LineFollower follower_;
   ObstacleGuard guard_;
+  GrabRoutine grab_;
   Attachment* attachments_[kMaxAttachments];
   int attachmentCount_;
 

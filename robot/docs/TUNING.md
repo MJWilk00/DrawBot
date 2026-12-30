@@ -38,8 +38,16 @@ Use a wide marker. The simulation passes with 10 mm lines, and with 5 mm lines a
 
 Low batteries make the servos slower, so tune with charged ones.
 
+## 5. Grabber, once it is built
+
+- [ ] Set the four pulse widths in `src/esp32/ServoGrabber.h`, with the arm unloaded.
+- [ ] `kGrabAtMm` in `src/core/Grabber.h`: the distance the sensor shows when an object is in reach of the claw. The sensor becomes less exact below about 50 mm, so check this with a ruler.
+- [ ] Check that the raised or lowered arm never shows up in `distance_cm`. If it does, the robot thinks the way is blocked.
+- [ ] `watchMs`: how long an object must stand still before it is grabbed.
+
 ## Known limits
 
+- With a grabber, a robot that parks in front, or a hand held still, looks the same as an object after 3 seconds. The sensor only measures distance.
 - The distance sensor looks straight ahead in a narrow cone. It can miss a robot that comes in from the side until that robot is in front.
 - The robot has no edge sensor, so it can drive off a table. Use it on the floor.
 - One color sensor follows the edge of a line. On lines that cross in the same color, it may take the other branch.

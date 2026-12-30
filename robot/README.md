@@ -40,6 +40,12 @@ After changing the control page, run `python3 tools/embed_page.py ../web/index.h
 
 Write a class for `ColorSensor`, `DistanceSensor` or `DriveTrain` from `src/core/Hardware.h`, and use it in `DrawBot.ino`. For four driven wheels, list two pins per side in `Pins.h`.
 
+## The grabber
+
+The grabber is not built yet, so it is switched off. To switch it on, remove the `//` from the two lines marked "attachment" in `DrawBot.ino`.
+
+With a grabber, the robot stops at an object and watches it for 3 seconds. If it stands still, the robot creeps up to it, stops, and hoists it over to drop it behind. It drives on only once the sensor sees a clear way. After two failed tries it waits. Without a grabber, it just stops and waits.
+
 ## Add an attachment
 
-Copy `src/esp32/ServoLift.h`, which is a working example of a lift, and change it. Then add the two lines marked "attachment" in `DrawBot.ino`. The control page makes a button for each action by itself. While an attachment is moving, it can keep the wheels still.
+Write a class like `src/esp32/ServoGrabber.h`, then add the two lines marked "attachment" in `DrawBot.ino`. The control page makes a button for each action by itself. While an attachment is moving, it can keep the wheels still.

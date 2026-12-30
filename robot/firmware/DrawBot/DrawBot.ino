@@ -7,7 +7,7 @@
 #include "Settings.h"
 #include "src/core/Messages.h"
 #include "src/core/Robot.h"
-#include "src/esp32/ServoLift.h"
+#include "src/esp32/ServoGrabber.h"
 #include "src/esp32/ServoWheels.h"
 #include "src/esp32/Tcs34725Color.h"
 #include "src/esp32/Vl53l0xDistance.h"
@@ -20,7 +20,7 @@ ServoWheels wheels;
 drawbot::Robot robot(config, colorSensor, distanceSensor, wheels);
 drawbot::Messages messages(robot);
 WifiLink wifi(messages);
-// ServoLift lift;             // attachment, line 1 of 2
+// ServoGrabber grabber;       // attachment, line 1 of 2
 
 // The same messages also work over USB, one per line, for testing at a desk.
 // USB has no "page went silent" stop, so keep a hand near the robot.
@@ -52,7 +52,7 @@ void printStatus() {
 
 void setup() {
   Serial.begin(115200);
-  // robot.attach(lift);       // attachment, line 2 of 2
+  // robot.attach(grabber);    // attachment, line 2 of 2
   robot.begin(millis());       // stays still until it receives "start"
   if (!wifi.begin(kWifiName, kWifiPassword)) Serial.println("Wi-Fi did not start");
 }

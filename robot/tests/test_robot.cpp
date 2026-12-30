@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "../firmware/DrawBot/src/core/Grabber.h"
 #include "../firmware/DrawBot/src/core/Messages.h"
 #include "../sim/Run.h"
 
@@ -288,6 +289,116 @@ static void staysStoppedWhenPathClears() {
   CHECK(r.world.wheelsStill());
 }
 
+// A grabber in the simulation: takes the object if it is in reach.
+struct SimGrabber : Grabber {
+  explicit SimGrabber(World& w) : world(w) {}
+  World& world;
+  bool works = true;
+  int closed = 0;       // times the claw closed
+  bool holding = false;
+  int droppedAtArm = -1;
+  int arm = 0, claw = 0;
+  bool beginJoints() override { return true; }
+  void moveJoints(int a, int c) override {
+    if (c == 100 && claw != 100) {
+      closed++;
+      if (works && !world.discs.empty() && world.gapTo(world.discs[0]) < 60) {
+        world.discs.erase(world.discs.begin());
+        holding = true;
+      }
+    }
+    if (holding && c < 50) {
+      holding = false;
+      droppedAtArm = a;
+    }
+    arm = a;
+    claw = c;
+  }
+};
+
+static void grabsObjectThenGoesOn() {
+  for (unsigned seed = 1; seed <= 10; seed++) {
+    Run r(seed);
+    SimGrabber g(r.world);
+    r.robot.attach(g);
+    r.world.strokes = {straight("black")};
+    r.world.discs = {{500, 0, 20, 0, 0}, {1000, 0, 20, 0, 0}};
+    go(r, ColorName::Black, r.world.strokes[0]);
+    double closest = 1e9;
+    bool movedWhileHolding = false;
+    r.advance(45, [&] {
+      if (!r.world.discs.empty()) closest = std::min(closest, r.world.gapTo(r.world.discs[0]));
+      if (g.holding && !r.world.wheelsStill() && g.arm > 10) movedWhileHolding = true;
+    });
+    CHECK(g.closed == 2);
+    CHECK(r.world.discs.empty());
+    CHECK(g.droppedAtArm == 100);  // behind the robot
+    CHECK(closest > 25 && closest < 60);
+    CHECK(!movedWhileHolding);
+    CHECK(r.world.sensor().x > 1050);
+  }
+}
+
+static void doesNotGrabCrossingRobot() {
+  for (unsigned seed = 1; seed <= 10; seed++) {
+    Run r(seed);
+    SimGrabber g(r.world);
+    r.robot.attach(g);
+    r.world.strokes = {straight("black")};
+    r.world.discs = {{600, -700, 60, 0, 80}};
+    go(r, ColorName::Black, r.world.strokes[0]);
+    bool blocked = false;
+    r.advance(20, [&] { blocked = blocked || r.robot.state() == RobotState::Blocked; });
+    CHECK(blocked);
+    CHECK(g.closed == 0);
+    CHECK(r.world.sensor().x > 700);
+  }
+}
+
+static void givesUpOnObjectItCannotLift() {
+  Run r;
+  SimGrabber g(r.world);
+  g.works = false;
+  r.robot.attach(g);
+  r.world.strokes = {straight("black")};
+  r.world.discs = {{500, 0, 20, 0, 0}};
+  go(r, ColorName::Black, r.world.strokes[0]);
+  double closest = 1e9;
+  r.advance(60, [&] { closest = std::min(closest, r.world.gapTo(r.world.discs[0])); });
+  CHECK(g.closed == 2);
+  CHECK(closest > 15);
+  CHECK(r.robot.state() == RobotState::Blocked);
+  CHECK(r.world.wheelsStill());
+}
+
+static void stopWorksDuringGrab() {
+  for (bool whileLifting : {false, true}) {
+    Run r;
+    SimGrabber g(r.world);
+    r.robot.attach(g);
+    r.world.strokes = {straight("black")};
+    r.world.discs = {{500, 0, 20, 0, 0}};
+    go(r, ColorName::Black, r.world.strokes[0]);
+    bool stopped = false;
+    r.advance(25, [&] {
+      const bool now = whileLifting ? g.arm == 50 : r.robot.state() == RobotState::Approaching;
+      if (now && !stopped) { r.robot.stop(); stopped = true; }
+    });
+    CHECK(stopped);
+    CHECK(r.robot.state() == RobotState::Stopped);
+    CHECK(r.world.wheelsStill());
+    if (whileLifting) {
+      CHECK(g.arm == 50 && g.holding);  // frozen, nothing dropped
+      r.robot.start(r.world.nowMs());
+      r.advance(10);
+      CHECK(g.droppedAtArm == 100);
+      CHECK(r.robot.state() == RobotState::Following);
+    } else {
+      CHECK(g.closed == 0);
+    }
+  }
+}
+
 int main() {
   struct { const char* name; void (*run)(); } tests[] = {
       {"follows a doodle in every color", followsDoodleInEveryColor},
@@ -300,6 +411,10 @@ int main() {
       {"waits for a crossing robot", waitsForCrossingRobot},
       {"stops when a sensor fails", stopsWhenASensorFails},
       {"messages and attachments", messagesAndAttachments},
+      {"grabs an object, then goes on", grabsObjectThenGoesOn},
+      {"does not grab a crossing robot", doesNotGrabCrossingRobot},
+      {"gives up on an object it cannot lift", givesUpOnObjectItCannotLift},
+      {"stop works during a grab", stopWorksDuringGrab},
       {"stops when the control page goes silent", stopsWhenPageGoesSilent},
       {"stays stopped when the path clears", staysStoppedWhenPathClears},
   };

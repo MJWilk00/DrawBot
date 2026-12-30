@@ -31,6 +31,11 @@ class Attachment {
   virtual void update(const RobotView& robot, uint32_t nowMs) = 0;
   // True keeps the wheels still, for example while lifting.
   virtual bool holdsRobot() const { return false; }
+  // For attachments that pick up what is in front. The robot creeps up to
+  // grabAtMm(), stops, calls grab(), and waits until holdsRobot() is false.
+  virtual bool canGrab() const { return false; }
+  virtual uint16_t grabAtMm() const { return 0; }
+  virtual void grab() {}
   // The robot was stopped or has a fault. Freeze; do not drop a load.
   virtual void halt() {}
 };
