@@ -64,6 +64,10 @@ input{min-height:52px;border:3px solid var(--ink);border-radius:16px;background:
  </dl>
  <div class="cols">
   <section><h2>Which marker did you use?</h2><div id="colors"></div></section>
+  <section id="teach" hidden><h2>Teach me your colors</h2>
+   <p id="teach-msg" aria-live="polite">Do this each time you switch me on. Put me on blank paper first, then on your line.</p>
+   <div class="row"><button id="learn-paper">This is blank paper</button><button id="learn-line">This is my line</button></div>
+  </section>
   <section><h2>Attachments</h2><div id="tools"></div></section>
   <section id="pretend"><h2>Try it on the pretend robot</h2>
    <div class="row">
@@ -97,7 +101,7 @@ const DEFAULT_COLORS=[{id:'red',name:'Red',hex:'#d92b2b'},{id:'blue',name:'Blue'
 /* A robot that lives in the page. Same JSON in and out as the real one. */
 class PretendRobot{
   constructor(on){this.on=on;this.running=false;this.target='red';this.gap=null;this.box=false;
-    this.crossUntil=0;this.lostUntil=0;this.tool=false;this.lift='down';
+    this.crossUntil=0;this.lostUntil=0;this.tool=false;this.lift='down';this.busyUntil=0;
     this.timer=setInterval(()=>this.tick(),200);setTimeout(()=>{on.open();this.info()},0)}
   emit(m){this.on.message(JSON.stringify(m))}
   info(){this.emit({type:'info',name:'DrawBot',version:1,colors:DEFAULT_COLORS,
@@ -106,16 +110,18 @@ class PretendRobot{
     if(m.type==='start')this.running=true;
     if(m.type==='stop')this.running=false;
     if(m.type==='set_color')this.target=m.color;
-    if(m.type==='attachment'&&this.tool)this.lift=m.action;
+    if(m.type==='attachment'&&this.tool){this.lift=m.action;this.busyUntil=Date.now()+1500}
+    // Pretend that someone moved the robot to where the lesson needs it.
+    if(m.type==='learn'&&!this.running)this.lostUntil=m.what==='paper'?Date.now()+2500:0;
     if(m.type==='hello')this.info();
     if(m.type!=='ping')this.tick(0)}
   tick(dt=.2){const now=Date.now(),lost=now<this.lostUntil,crossing=now<this.crossUntil;
-    const near=crossing?14:this.box?this.gap:null,blocked=near!==null&&near<=15;
-    const state=!this.running?'stopped':blocked?'blocked':lost?'searching':'following';
-    if(state==='following'&&this.box)this.gap=Math.max(15,this.gap-12*dt);
+    const near=crossing?10:this.box?this.gap:null,blocked=near!==null&&near<=12;
+    const state=!this.running?'stopped':blocked?'blocked':now<this.busyUntil?'busy':lost?'searching':'following';
+    if(state==='following'&&this.box)this.gap=Math.max(12,this.gap-12*dt);
     const j=()=>Math.round(Math.random()*8-4),hex=DEFAULT_COLORS.find(c=>c.id===this.target).hex;
     const rgb=(lost?[240,240,236]:[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16))).map(v=>Math.min(255,Math.max(0,v+j())));
-    this.emit({type:'status',state,target:this.target,seen:lost?'none':this.target,rgb,
+    this.emit({type:'status',state,target:this.target,seen:lost?'none':this.target,rgb,match:lost?0:100,
       distance_cm:near===null?null:Math.round(near),attachments:this.tool?{lift:this.lift}:{}})}
   close(){clearInterval(this.timer)}
 }
@@ -136,7 +142,8 @@ class RealRobot{
 }
 
 /* ---------- What the page knows. Only the robot's own reports change `status`. ---------- */
-let robot,session=0,isReal=false,online=false,lastStatus=0,status=null,info=null,want=null,wantAt=0;
+let robot,session=0,isReal=false,online=false,lastStatus=0,status=null,info=null,want=null,wantAt=0,lesson=null;
+const TEACH='Do this each time you switch me on. Put me on blank paper first, then on your line.';
 const say=m=>robot?.send(JSON.stringify(m));
 const colors=()=>info?.colors?.length?info.colors:DEFAULT_COLORS;
 const colorOf=id=>colors().find(c=>c.id===id);
@@ -144,7 +151,7 @@ const safeHex=h=>/^#[0-9a-f]{6}$/i.test(h)?h:'#888888';
 
 function use(addr){
   robot?.close();const me=++session,mine=f=>(...a)=>{if(me===session)f(...a)};
-  isReal=!!addr;online=false;status=info=want=null;lastStatus=0;
+  isReal=!!addr;online=false;status=info=want=lesson=null;$('teach-msg').textContent=TEACH;lastStatus=0;
   const on={
     open:mine(()=>{online=true;say({type:'hello'});draw()}),
     lost:mine(()=>{online=false;want=null;draw()}),
@@ -159,7 +166,15 @@ function receive(text){let m;try{m=JSON.parse(text)}catch{return}
   if(m?.type==='info'){info={...m,colors:Array.isArray(m.colors)?m.colors:[],attachments:Array.isArray(m.attachments)?m.attachments:[]};lists()}
   if(m?.type==='status'){status=m;lastStatus=Date.now();
     if(want&&(want==='stop')===(m.state==='stopped'))want=null;
-    draw()}
+    checkLesson();draw()}
+}
+/* The robot does not answer a lesson, so judge it by what the sensor reports next. */
+function checkLesson(){
+  if(!lesson||Date.now()-lesson.at<700)return;
+  const good=lesson.what==='paper'?status.seen==='none':status.seen===status.target&&status.match>=80;
+  $('teach-msg').textContent=!good?(lesson.what==='paper'?'That didn’t look like blank paper. Move me and try again.':'I can’t see your line. Put my middle right on it and try again.')
+    :lesson.what==='paper'?'That’s blank paper! Now put me on your line.':'That’s your line! I’m ready to go.';
+  lesson=null;
 }
 const fresh=()=>online&&status&&Date.now()-lastStatus<STALE_MS;
 
@@ -184,6 +199,7 @@ function draw(){
     :s==='following'?`Following the ${c} line`
     :s==='searching'?`Where did the ${c} line go? Looking…`
     :s==='lost'?`I can’t find the ${c} line. Put me back on it and press Go.`
+    :s==='busy'?'Hold on, I’m using my attachment.'
     :s==='blocked'?'Something is in the way. Waiting for it to move.'
     :'The robot needs a grown-up’s help.');
   const seen=ok&&(colorOf(status.seen)?.name||(status.seen==='none'?'No line':'Not sure'));
@@ -194,6 +210,8 @@ function draw(){
   if(shown!==act){shown=act;$('go').dataset.do=act;$('go').innerHTML=act==='go'?GO:STOP}
   $('go').disabled=!ok&&act==='go';
   $('pretend').hidden=isReal;
+  $('teach').hidden=!Number.isFinite(status?.match);
+  $('learn-paper').disabled=$('learn-line').disabled=!ok||!!lesson||!['stopped','lost'].includes(s);
   document.querySelectorAll('#colors button').forEach(b=>{b.disabled=!ok;b.setAttribute('aria-pressed',ok&&b.dataset.id===status.target)});
   document.querySelectorAll('#tools button').forEach(b=>{b.disabled=!ok;b.setAttribute('aria-pressed',ok&&status.attachments?.[b.dataset.tool]===b.dataset.id)});
 }
@@ -212,6 +230,8 @@ function lists(){
   draw();
 }
 $('go').onclick=()=>{want=$('go').dataset.do;wantAt=Date.now();say({type:want==='go'?'start':'stop'});draw()};
+
+for(const what of ['paper','line'])$('learn-'+what).onclick=()=>{lesson={what,at:Date.now()};$('teach-msg').textContent='Looking…';say({type:'learn',what});draw()};
 
 /* Pretend-robot buttons */
 const toggle=(b,v)=>b.setAttribute('aria-pressed',v);

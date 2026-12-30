@@ -14,6 +14,8 @@ Ignore any type or field you don't know, so that either side can grow later.
 | `{"type":"stop"}` | Stop the wheels at once. Repeated until `status` says `stopped`, so handle it twice safely. |
 | `{"type":"set_color","color":"red"}` | Follow this color. Allowed while moving. |
 | `{"type":"ping"}` | Nothing. It shows the page is still there. Sent every second. |
+| `{"type":"learn","what":"paper"}` | Only while stopped or lost: remember this as blank paper. |
+| `{"type":"learn","what":"line"}` | Only while stopped or lost: remember this as the marker for the selected color. |
 | `{"type":"attachment","id":"lift","action":"up"}` | Run one action of an attachment. |
 
 ## Robot to page
@@ -39,10 +41,12 @@ The page builds its color and attachment buttons from this list, so a new attach
 
 | Field | Meaning |
 | --- | --- |
-| `state` | `stopped`, `following`, `searching` (line gone, still moving to find it), `lost` (gave up, wheels stopped, needs a new `start`), `blocked` (something in front, waiting) or `error` |
+| `state` | `stopped`, `following`, `searching` (line gone, still moving to find it), `lost` (gave up, wheels stopped, needs a new `start`), `blocked` (something in front, waiting), `busy` (waiting while an attachment moves) or `error` |
 | `target` | Color id the robot is set to follow |
 | `seen` | Color id under the sensor now, or `none` for no line |
 | `rgb` | Raw sensor color, each part 0 to 255 |
+| `match` | How well the sensor sees the selected color, 0 to 100. Optional. The page shows the teaching buttons only when it is sent, and calls a line lesson good at 80 or more. |
+| `error` | Short text saying what failed, with state `error`. Optional. |
 | `distance_cm` | Distance to the nearest thing in front, or `null` when nothing is in range |
 | `attachments` | Last action finished by each attachment. Leave out if there are none. |
 
@@ -51,7 +55,7 @@ The page builds its color and attachment buttons from this list, so a new attach
 1. Start up in `stopped`, and never move before a `start`.
 2. Stop the wheels if no message arrives for 3 seconds, or the connection closes. A lost phone must not mean a runaway robot.
 3. Stop for obstacles without waiting for the page. When the path clears, go from `blocked` back to `following`.
-   The pretend robot stops at 15 cm, which is a placeholder to tune on the real one.
+   The pretend robot stops at 12 cm, like the robot code, which is a placeholder to tune on the real one.
 4. After a `stop`, stay stopped until the next `start`, even if the path clears.
 
 ## Connecting
