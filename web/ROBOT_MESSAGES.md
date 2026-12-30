@@ -1,6 +1,6 @@
 # Messages between the control page and the robot
 
-Version 1, a proposal. No controller is chosen yet, so everything here is a guess that can still change.
+Version 1, a proposal. It is designed for the recommended ESP32 board, which is not confirmed yet, so it can still change.
 
 The page opens a WebSocket to `ws://<robot address>/ws`. Every message is one line of JSON text with a `type`.
 Ignore any type or field you don't know, so that either side can grow later.
@@ -57,5 +57,5 @@ The page builds its color and attachment buttons from this list, so a new attach
 ## Connecting
 
 Open `index.html`, choose "Connect a real robot" and type its address, or open the page with `?robot=192.168.4.1`.
-Open it as a file, or let the robot serve it over plain `http`. Browsers block `ws://` from an `https` page.
+Open it as a file, or let the robot serve it over plain `http`: then it connects to that robot by itself. Browsers block `ws://` from an `https` page.
 The page needs no internet, so it can also run on the robot's own Wi-Fi.

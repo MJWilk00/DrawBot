@@ -268,9 +268,11 @@ function frame(now){
   requestAnimationFrame(frame);
 }
 
-/* Start: ?robot=192.168.4.1 in the link wins, then the last robot used, then the pretend one. */
-const first=cleanAddr(new URLSearchParams(location.search).get('robot')??store.get('drawbot-robot')??'');
-$('addr').value=first||(location.protocol==='http:'?location.host:'');
+/* Start: ?robot=192.168.4.1 in the link wins, then the last choice made here,
+   then the robot that served this page, then the pretend one. */
+const host=location.protocol==='http:'&&!/^(localhost|127\.)/.test(location.hostname)?location.host:'';
+const first=cleanAddr(new URLSearchParams(location.search).get('robot')??store.get('drawbot-robot')??host);
+$('addr').value=first||host;
 lists();use(first);requestAnimationFrame(frame);
 }
 </script>
