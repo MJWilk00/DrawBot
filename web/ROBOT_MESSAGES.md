@@ -16,7 +16,7 @@ Ignore any type or field you don't know, so that either side can grow later.
 | `{"type":"ping"}` | Nothing. It shows the page is still there. Sent every second. |
 | `{"type":"learn","what":"paper"}` | Only while stopped or lost: remember this as blank paper. |
 | `{"type":"learn","what":"line"}` | Only while stopped or lost: remember this as the marker for the selected color. |
-| `{"type":"attachment","id":"lift","action":"up"}` | Run one action of an attachment. |
+| `{"type":"attachment","id":"grabber","action":"grab"}` | Run one action of an attachment. |
 
 ## Robot to page
 
@@ -25,18 +25,20 @@ Ignore any type or field you don't know, so that either side can grow later.
 ```json
 {"type":"info","name":"DrawBot","version":1,
  "colors":[{"id":"red","name":"Red","hex":"#d92b2b"}],
- "attachments":[{"id":"lift","name":"Lifter",
-   "actions":[{"id":"up","name":"Lift up"},{"id":"down","name":"Put down"}]}]}
+ "attachments":[{"id":"grabber","name":"Grabber",
+   "actions":[{"id":"grab","name":"Scoop and flip"}]}]}
 ```
 
 The page builds its color and attachment buttons from this list, so a new attachment needs no page change.
+The picture also draws the attachment with id `grabber`. Its scoop swings when `state` is `busy` and `distance_cm` is 8 or less
+or `null`. The swing is timed, about 4 seconds, and does not show the arm's real angle.
 `colors` may be left out: the page then offers red, blue, green and black.
 
 `status`, about 5 times a second, and right after any command:
 
 ```json
 {"type":"status","state":"following","target":"red","seen":"red","rgb":[214,45,43],
- "distance_cm":34,"attachments":{"lift":"down"}}
+ "distance_cm":34,"attachments":{"grabber":"grab"}}
 ```
 
 | Field | Meaning |
