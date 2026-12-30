@@ -42,7 +42,7 @@ Write a class for `ColorSensor`, `DistanceSensor` or `DriveTrain` from `src/core
 
 ## The grabber
 
-The grabber is not built yet, so it is switched off. To switch it on, remove the `//` from the two lines marked "attachment" in `DrawBot.ino`.
+The grabber is designed but not built yet, so it is switched off. To switch it on, remove the `//` from the two lines marked "attachment" in `DrawBot.ino`.
 
 With a grabber, the robot stops at an object and watches it for 3 seconds. If it stands still, the robot creeps up to it, stops, and hoists it over to drop it behind. It drives on only once the sensor sees a clear way. After two failed tries it waits. Without a grabber, it just stops and waits.
 

@@ -297,12 +297,12 @@ struct SimGrabber : Grabber {
   int closed = 0;       // times the claw closed
   bool holding = false;
   int droppedAtArm = -1;
-  int arm = 0, claw = 0;
+  int arm = 0, claw = 100;
   bool beginJoints() override { return true; }
   void moveJoints(int a, int c) override {
-    if (c == 100 && claw != 100) {
+    if (a == 0 && c == kClawHold && claw < c) {
       closed++;
-      if (works && !world.discs.empty() && world.gapTo(world.discs[0]) < 60) {
+      if (works && !world.discs.empty() && std::abs(world.gapTo(world.discs[0]) - 55) <= 8) {
         world.discs.erase(world.discs.begin());
         holding = true;
       }
@@ -326,15 +326,16 @@ static void grabsObjectThenGoesOn() {
     go(r, ColorName::Black, r.world.strokes[0]);
     double closest = 1e9;
     bool movedWhileHolding = false;
-    r.advance(45, [&] {
+    r.advance(60, [&] {
       if (!r.world.discs.empty()) closest = std::min(closest, r.world.gapTo(r.world.discs[0]));
       if (g.holding && !r.world.wheelsStill() && g.arm > 10) movedWhileHolding = true;
     });
     CHECK(g.closed == 2);
     CHECK(r.world.discs.empty());
     CHECK(g.droppedAtArm == 100);  // behind the robot
-    CHECK(closest > 25 && closest < 60);
+    CHECK(closest >= 47 && closest <= 63);
     CHECK(!movedWhileHolding);
+    CHECK(g.arm == Grabber::kArmParked && g.claw == 100);
     CHECK(r.world.sensor().x > 1050);
   }
 }
@@ -380,8 +381,8 @@ static void stopWorksDuringGrab() {
     r.world.discs = {{500, 0, 20, 0, 0}};
     go(r, ColorName::Black, r.world.strokes[0]);
     bool stopped = false;
-    r.advance(25, [&] {
-      const bool now = whileLifting ? g.arm == 50 : r.robot.state() == RobotState::Approaching;
+    r.advance(30, [&] {
+      const bool now = whileLifting ? g.holding && g.arm == 50 : r.robot.state() == RobotState::Approaching;
       if (now && !stopped) { r.robot.stop(); stopped = true; }
     });
     CHECK(stopped);
@@ -390,7 +391,7 @@ static void stopWorksDuringGrab() {
     if (whileLifting) {
       CHECK(g.arm == 50 && g.holding);  // frozen, nothing dropped
       r.robot.start(r.world.nowMs());
-      r.advance(10);
+      r.advance(12);
       CHECK(g.droppedAtArm == 100);
       CHECK(r.robot.state() == RobotState::Following);
     } else {

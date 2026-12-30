@@ -9,6 +9,7 @@ const int kDistanceScl = 26;
 // One entry per wheel servo. For four wheels, list two pins on each side.
 const int kLeftWheels[] = {25};
 const int kRightWheels[] = {13};
-const int kArm = 14;   // GUESS: free pins for the grabber servos
-const int kClaw = 16;
+// Grabber servos. Not GPIO 14: it pulses at power-on and could twitch the arm.
+const int kArm = 18;
+const int kClaw = 19;
 }  // namespace pins

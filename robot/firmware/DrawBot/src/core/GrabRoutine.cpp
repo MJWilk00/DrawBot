@@ -50,11 +50,13 @@ GrabRoutine::Phase GrabRoutine::update(bool blocked, uint16_t mm, bool fresh, At
   if (change > cfg_.steadyMm || change < -int(cfg_.steadyMm) ||
       nowMs - since_ > cfg_.approachTimeoutMs) {
     giveUp(mm, nowMs);
-  } else if (mm <= grabber->grabAtMm()) {
+    return phase_;
+  }
+  // Average over a few readings, so one noisy reading does not stop it early.
+  referenceMm_ = uint16_t((2 * referenceMm_ + mm + 1) / 3);
+  if (referenceMm_ <= grabber->grabAtMm()) {
     phase_ = Phase::Grabbing;
     grabber->grab();
-  } else {
-    referenceMm_ = mm;
   }
   return phase_;
 }

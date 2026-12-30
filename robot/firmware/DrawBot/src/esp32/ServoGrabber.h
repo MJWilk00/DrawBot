@@ -14,9 +14,10 @@ class ServoGrabber : public drawbot::Grabber {
   }
 
  private:
-  // TUNE all four to the printed grabber, starting near 1500.
-  static const int kArmFrontUs = 1000, kArmBackUs = 2000;
-  static const int kClawOpenUs = 1200, kClawClosedUs = 1800;
+  // TUNE all four to the printed grabber. The arm turns 180 degrees from grab
+  // to drop. The claw turns only about 26 degrees; its start is a GUESS.
+  static const int kArmFrontUs = 500, kArmBackUs = 2500;
+  static const int kClawOpenUs = 1500, kClawClosedUs = 1790;
   static int between(int a, int b, int percent) { return a + (b - a) * percent / 100; }
   ServoOut arm_, claw_;
 };
