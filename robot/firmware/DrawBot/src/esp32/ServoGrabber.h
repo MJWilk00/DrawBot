@@ -3,23 +3,19 @@
 #include "Pins.h"
 #include "ServoOut.h"
 
-// The grabber moved by two normal (180 degree) hobby servos.
+// The one-servo grabber, moved by a normal (180 degree) hobby servo.
 // Not switched on. To use it, see the two marked lines in DrawBot.ino.
 class ServoGrabber : public drawbot::Grabber {
  protected:
-  bool beginJoints() override { return arm_.begin(pins::kArm) && claw_.begin(pins::kClaw); }
-  void moveJoints(int arm, int claw) override {
-    arm_.pulse(between(kArmFrontUs, kArmBackUs, arm));
-    claw_.pulse(between(kClawOpenUs, kClawClosedUs, claw));
+  bool beginServo() override { return servo_.begin(pins::kGrabber); }
+  void moveServo(float degrees) override {
+    servo_.pulse(kWaitUs + int((kDropUs - kWaitUs) * degrees / kDropAngle));
   }
 
  private:
-  // TUNE all four by hand, see docs/TUNING.md. These first guesses stay inside
-  // 1000 to 2000 us, because pushing a servo past its limit can strip its gears.
-  static const int kArmFrontUs = 1000;   // pulse at grab
-  static const int kArmBackUs = 2000;    // pulse at drop, 180 degrees from grab
-  static const int kClawOpenUs = 1500;
-  static const int kClawClosedUs = 1645;  // only about 26 degrees from open
-  static int between(int a, int b, int percent) { return a + (b - a) * percent / 100; }
-  ServoOut arm_, claw_;
+  // TUNE both by hand, see docs/TUNING.md. These first guesses stay inside 1000
+  // to 2000 us, because pushing a servo past its limit can strip its gears.
+  static const int kWaitUs = 1000;  // pulse while waiting and driving
+  static const int kDropUs = 2000;  // pulse at the drop, 175 degrees further
+  ServoOut servo_;
 };

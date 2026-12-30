@@ -293,28 +293,26 @@ static void staysStoppedWhenPathClears() {
 struct SimGrabber : Grabber {
   explicit SimGrabber(World& w) : world(w) {}
   World& world;
-  bool works = true;
-  int closed = 0;       // times the claw closed
-  bool holding = false;
-  int droppedAtArm = -1;
-  int arm = 0, claw = 100;
-  bool beginJoints() override { return true; }
-  bool movedWhileDriving = false;
-  void moveJoints(int a, int c) override {
-    if ((a != arm || c != claw) && !world.wheelsStill()) movedWhileDriving = true;
-    if (a == 0 && c == kClawHold && claw < c) {
-      closed++;
-      if (works && !world.discs.empty() && std::abs(world.gapTo(world.discs[0]) - 55) <= 8) {
+  int failFirst = 0;       // this many grabs slip off the object
+  int grabs = 0, drops = 0;
+  bool holding = false, movedWhileDriving = false;
+  float angle = 0;
+  bool beginServo() override { return true; }
+  void moveServo(float a) override {
+    if (a != angle && !world.wheelsStill()) movedWhileDriving = true;
+    const float thumbShut = 45;
+    if (angle < thumbShut && a >= thumbShut) {
+      const bool inReach = !world.discs.empty() && std::abs(world.gapTo(world.discs[0]) - 66) <= 6;
+      if (++grabs > failFirst && inReach) {
         world.discs.erase(world.discs.begin());
         holding = true;
       }
     }
-    if (holding && c < 50) {
+    if (holding && a >= kDropAngle) {
       holding = false;
-      droppedAtArm = a;
+      drops++;
     }
-    arm = a;
-    claw = c;
+    angle = a;
   }
 };
 
@@ -326,20 +324,33 @@ static void grabsObjectThenGoesOn() {
     r.world.strokes = {straight("black")};
     r.world.discs = {{500, 0, 20, 0, 0}, {1000, 0, 20, 0, 0}};
     go(r, ColorName::Black, r.world.strokes[0]);
-    double closest = 1e9;
-    bool movedWhileHolding = false;
-    r.advance(60, [&] {
-      if (!r.world.discs.empty()) closest = std::min(closest, r.world.gapTo(r.world.discs[0]));
-      if (g.holding && !r.world.wheelsStill() && g.arm > 10) movedWhileHolding = true;
-    });
-    CHECK(g.closed == 2);
-    CHECK(r.world.discs.empty());
-    CHECK(g.droppedAtArm == 100);  // behind the robot
-    CHECK(closest >= 47 && closest <= 63);
-    CHECK(!movedWhileHolding);
+    r.advance(60);
+    CHECK(g.grabs == 2);
+    CHECK(g.drops == 2);  // behind the robot
+    CHECK(g.angle == 0);
     CHECK(!g.movedWhileDriving);
-    CHECK(g.arm == Grabber::kArmParked && g.claw == 100);
     CHECK(r.world.sensor().x > 1050);
+  }
+}
+
+static void backsUpBeforeSecondTry() {
+  for (unsigned seed = 1; seed <= 5; seed++) {
+    Run r(seed);
+    SimGrabber g(r.world);
+    g.failFirst = 1;
+    r.robot.attach(g);
+    r.world.strokes = {straight("black")};
+    r.world.discs = {{500, 0, 20, 0, 0}};
+    go(r, ColorName::Black, r.world.strokes[0]);
+    double farthest = 0;
+    r.advance(45, [&] {
+      if (g.grabs == 1 && !r.world.discs.empty())
+        farthest = std::max(farthest, r.world.gapTo(r.world.discs[0]));
+    });
+    CHECK(farthest > 95 && farthest < 135);  // about 50 mm further away
+    CHECK(g.grabs == 2 && g.drops == 1);
+    CHECK(!g.movedWhileDriving);
+    CHECK(r.robot.state() == RobotState::Following);
   }
 }
 
@@ -354,7 +365,7 @@ static void doesNotGrabCrossingRobot() {
     bool blocked = false;
     r.advance(20, [&] { blocked = blocked || r.robot.state() == RobotState::Blocked; });
     CHECK(blocked);
-    CHECK(g.closed == 0);
+    CHECK(g.grabs == 0);
     CHECK(r.world.sensor().x > 700);
   }
 }
@@ -362,14 +373,14 @@ static void doesNotGrabCrossingRobot() {
 static void givesUpOnObjectItCannotLift() {
   Run r;
   SimGrabber g(r.world);
-  g.works = false;
+  g.failFirst = 99;
   r.robot.attach(g);
   r.world.strokes = {straight("black")};
   r.world.discs = {{500, 0, 20, 0, 0}};
   go(r, ColorName::Black, r.world.strokes[0]);
   double closest = 1e9;
   r.advance(60, [&] { closest = std::min(closest, r.world.gapTo(r.world.discs[0])); });
-  CHECK(g.closed == 2);
+  CHECK(g.grabs == 2);
   CHECK(closest > 15);
   CHECK(r.robot.state() == RobotState::Blocked);
   CHECK(r.world.wheelsStill());
@@ -392,7 +403,7 @@ static void grabButtonNeverOverlapsWheels() {
     r.advance(1);
     messages.receive("{\"type\":\"start\"}", true, r.world.nowMs());
     r.advance(15);
-    CHECK(g.closed == 1);
+    CHECK(g.grabs == 1);
     CHECK(!g.movedWhileDriving);
     CHECK(r.robot.state() == RobotState::Following);
   }
@@ -408,20 +419,20 @@ static void stopWorksDuringGrab() {
     go(r, ColorName::Black, r.world.strokes[0]);
     bool stopped = false;
     r.advance(30, [&] {
-      const bool now = whileLifting ? g.holding && g.arm == 50 : r.robot.state() == RobotState::Approaching;
+      const bool now = whileLifting ? g.holding && g.angle >= 90 : r.robot.state() == RobotState::Approaching;
       if (now && !stopped) { r.robot.stop(); stopped = true; }
     });
     CHECK(stopped);
     CHECK(r.robot.state() == RobotState::Stopped);
     CHECK(r.world.wheelsStill());
     if (whileLifting) {
-      CHECK(g.arm == 50 && g.holding);  // frozen, nothing dropped
+      CHECK(g.angle < 95 && g.holding);  // frozen, nothing dropped
       r.robot.start(r.world.nowMs());
       r.advance(12);
-      CHECK(g.droppedAtArm == 100);
+      CHECK(g.drops == 1);
       CHECK(r.robot.state() == RobotState::Following);
     } else {
-      CHECK(g.closed == 0);
+      CHECK(g.grabs == 0);
     }
   }
 }
@@ -439,6 +450,7 @@ int main() {
       {"stops when a sensor fails", stopsWhenASensorFails},
       {"messages and attachments", messagesAndAttachments},
       {"grabs an object, then goes on", grabsObjectThenGoesOn},
+      {"backs up before a second try", backsUpBeforeSecondTry},
       {"does not grab a crossing robot", doesNotGrabCrossingRobot},
       {"gives up on an object it cannot lift", givesUpOnObjectItCannotLift},
       {"grab button never overlaps the wheels", grabButtonNeverOverlapsWheels},

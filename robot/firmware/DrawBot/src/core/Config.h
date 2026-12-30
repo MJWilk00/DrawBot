@@ -36,6 +36,7 @@ struct Config {
   uint16_t steadyMm = 20;        // a bigger jump in distance means it moved
   float approachFactor = 0.5f;   // TUNE share of normal speed when creeping up
   uint32_t approachTimeoutMs = 8000;
+  uint32_t backUpMs = 1700;      // TUNE backs up about 50 mm before a second try
   int grabTries = 2;             // then wait until someone clears the way
 
   // A sensor silent for longer than this stops the robot with a fault.

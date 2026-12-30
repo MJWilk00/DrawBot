@@ -7,6 +7,7 @@ void GrabRoutine::reset() {
   referenceMm_ = 0;
   since_ = 0;
   tries_ = 0;
+  grabFailed_ = false;
 }
 
 void GrabRoutine::watch(uint16_t mm, uint32_t nowMs) {
@@ -24,7 +25,10 @@ GrabRoutine::Phase GrabRoutine::update(bool blocked, uint16_t mm, bool fresh, At
                                        uint32_t nowMs) {
   if (phase_ == Phase::Grabbing) {
     // Afterwards the usual rule applies: go on only once the way stays clear.
-    if (!grabber->holdsRobot()) giveUp(mm, nowMs);
+    if (!grabber->holdsRobot()) {
+      giveUp(mm, nowMs);
+      grabFailed_ = true;
+    }
     return phase_;
   }
   if (!blocked || !grabber) {
@@ -32,6 +36,10 @@ GrabRoutine::Phase GrabRoutine::update(bool blocked, uint16_t mm, bool fresh, At
     return phase_;
   }
   if (phase_ == Phase::Idle) watch(mm, nowMs);
+  if (phase_ == Phase::BackingUp) {
+    if (nowMs - since_ >= cfg_.backUpMs) watch(mm, nowMs);
+    return phase_;
+  }
   if (!fresh) return phase_;
 
   const int change = int(mm) - int(referenceMm_);
@@ -39,7 +47,8 @@ GrabRoutine::Phase GrabRoutine::update(bool blocked, uint16_t mm, bool fresh, At
     if (mm >= cfg_.resumeMm || change > cfg_.steadyMm || change < -int(cfg_.steadyMm)) {
       watch(mm, nowMs);  // it moved or left: start watching again
     } else if (nowMs - since_ >= cfg_.watchMs && tries_ < cfg_.grabTries && grabber->canGrab()) {
-      phase_ = Phase::Approaching;
+      phase_ = grabFailed_ ? Phase::BackingUp : Phase::Approaching;
+      grabFailed_ = false;
       referenceMm_ = mm;
       since_ = nowMs;
     }

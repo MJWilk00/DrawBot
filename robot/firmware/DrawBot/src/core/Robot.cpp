@@ -66,11 +66,20 @@ void Robot::update(uint32_t nowMs) {
   }
   const GrabRoutine::Phase phase =
       grab_.update(guard_.blocked(), guard_.distanceMm(), newDistance, grabber(), nowMs);
+  const bool backUp = phase == GrabRoutine::Phase::BackingUp && !hold;
   const bool approach = phase == GrabRoutine::Phase::Approaching && !hold;
   hold = hold || phase == GrabRoutine::Phase::Grabbing;
-  if (hold || (guard_.blocked() && !approach)) {
+  if (hold || (guard_.blocked() && !approach && !backUp)) {
     wheels_.stop();
     state_ = hold ? RobotState::Holding : RobotState::Blocked;
+    follower_.resume();
+    stepAt_ = nowMs;
+    return;
+  }
+  if (backUp) {  // straight back, slowly
+    const float v = -cfg_.cruiseDrive * cfg_.approachFactor;
+    wheels_.drive(v, v);
+    state_ = RobotState::Holding;
     follower_.resume();
     stepAt_ = nowMs;
     return;
