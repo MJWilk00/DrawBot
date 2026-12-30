@@ -103,7 +103,7 @@ input{min-height:52px;border:2px solid var(--ink);border-radius:18px;background:
    <button id="sim-block" aria-pressed="false"><svg viewBox="0 0 38 30" aria-hidden="true"><path d="M8 9l11-6 11 6v13l-11 6-11-6zM8 9l11 6 11-6M19 15v13"/></svg>Put a box in front</button>
    <button id="sim-cross"><svg viewBox="0 0 38 30" aria-hidden="true"><path d="M10 6h16a4 4 0 0 1 4 4v10H6V10a4 4 0 0 1 4-4zM14 12v2M22 12v2"/><circle cx="12" cy="24" r="3"/><circle cx="25" cy="24" r="3"/></svg>Send a robot across</button>
    <button id="sim-lose"><svg viewBox="0 0 38 30" aria-hidden="true"><path d="M3 20c5-12 9-10 12-5M23 15c4 7 8 5 12-5"/></svg>Lose the line</button>
-   <button id="sim-tool" aria-pressed="false"><svg viewBox="0 0 38 30" aria-hidden="true"><path d="M12 3v24M12 23h20M22 17V5M17 10l5-5 5 5"/></svg>Attach a lifter</button>
+   <button id="sim-tool" aria-pressed="false"><svg viewBox="0 0 38 30" aria-hidden="true"><path d="M5 24 11 7l13 3 3 8M22 18h12l-3 8h-6z"/></svg>Attach the grabber</button>
   </div>
  </section>
  <details id="setup"><summary>Connect a real robot</summary>
@@ -127,28 +127,38 @@ const DEFAULT_COLORS=[{id:'red',name:'Red',hex:'#f2453d'},{id:'blue',name:'Blue'
 /* A robot that lives in the page. Same JSON in and out as the real one. */
 class PretendRobot{
   constructor(on){this.on=on;this.running=false;this.target='red';this.gap=null;this.box=false;
-    this.crossUntil=0;this.lostUntil=0;this.tool=false;this.lift='down';this.busyUntil=0;
+    this.crossUntil=0;this.lostUntil=0;this.tool=false;this.watch=0;this.grab=0;this.manual=false;this.done=false;
     this.timer=setInterval(()=>this.tick(),200);setTimeout(()=>{on.open();this.info()},0)}
   emit(m){this.on.message(JSON.stringify(m))}
   info(){this.emit({type:'info',name:'DrawBot',version:1,colors:DEFAULT_COLORS,
-    attachments:this.tool?[{id:'lift',name:'Lifter',actions:[{id:'up',name:'Lift up'},{id:'down',name:'Put down'}]}]:[]})}
+    attachments:this.tool?[{id:'grabber',name:'Grabber',actions:[{id:'grab',name:'Scoop and flip'}]}]:[]})}
   send(text){const m=JSON.parse(text);
     if(m.type==='start')this.running=true;
     if(m.type==='stop')this.running=false;
     if(m.type==='set_color')this.target=m.color;
-    if(m.type==='attachment'&&this.tool){this.lift=m.action;this.busyUntil=Date.now()+1500}
+    if(m.type==='attachment'&&this.tool&&!this.grab&&!this.running)this.startGrab(true);
     // Pretend that someone moved the robot to where the lesson needs it.
     if(m.type==='learn'&&!this.running)this.lostUntil=m.what==='paper'?Date.now()+2500:0;
     if(m.type==='hello')this.info();
     if(m.type!=='ping')this.tick(0)}
+  startGrab(manual){this.grab=5.2;this.manual=manual;this.done=false}
   tick(dt=.2){const now=Date.now(),lost=now<this.lostUntil,crossing=now<this.crossUntil;
-    const near=crossing?10:this.box?this.gap:null,blocked=near!==null&&near<=12;
-    const state=!this.running?'stopped':blocked?'blocked':now<this.busyUntil?'busy':lost?'searching':'following';
+    // The scoop: watch the box, creep up to it, then flip it over the back. Stop freezes it halfway.
+    if(this.grab&&(this.running||this.manual)){this.grab=Math.max(0,this.grab-dt);
+      if(this.box&&this.gap<=8&&this.grab<4.5)this.box=false;
+      if(!this.grab){this.done=true;this.watch=0}}
+    let near=crossing?10:this.box?this.gap:null;
+    const blocked=near!==null&&near<=12;
+    let busy=this.grab>0;
+    if(this.running&&this.tool&&this.box&&!crossing&&!busy&&blocked){this.watch+=dt;
+      if(this.watch>1.4){busy=true;this.gap=Math.max(6,this.gap-6*dt);near=this.gap;if(this.gap<=6)this.startGrab(false)}}
+    if(!this.box||crossing)this.watch=0;
+    const state=!this.running?'stopped':busy?'busy':blocked?'blocked':lost?'searching':'following';
     if(state==='following'&&this.box)this.gap=Math.max(12,this.gap-12*dt);
     const j=()=>Math.round(Math.random()*8-4),hex=DEFAULT_COLORS.find(c=>c.id===this.target).hex;
     const rgb=(lost?[240,240,236]:[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16))).map(v=>Math.min(255,Math.max(0,v+j())));
     this.emit({type:'status',state,target:this.target,seen:lost?'none':this.target,rgb,match:lost?0:100,
-      distance_cm:near===null?null:Math.round(near),attachments:this.tool?{lift:this.lift}:{}})}
+      distance_cm:near===null?null:Math.round(near),attachments:this.tool&&this.done?{grabber:'grab'}:{}})}
   close(){clearInterval(this.timer)}
 }
 
@@ -171,6 +181,7 @@ class RealRobot{
 let robot,session=0,isReal=false,online=false,lastStatus=0,status=null,info=null,want=null,wantAt=0,lesson=null;
 const TEACH='Do this each time you switch me on. Put me on blank paper first, then on your line.';
 const say=m=>robot?.send(JSON.stringify(m));
+const GRAB_CM=8, hasGrabber=()=>!!info?.attachments?.some(a=>a.id==='grabber');
 const colors=()=>info?.colors?.length?info.colors:DEFAULT_COLORS;
 const colorOf=id=>colors().find(c=>c.id===id);
 const safeHex=h=>/^#[0-9a-f]{6}$/i.test(h)?h:'#888888';
@@ -200,7 +211,7 @@ function checkLesson(){
   const good=lesson.what==='paper'?status.seen==='none':status.seen===status.target&&status.match>=80;
   $('teach-msg').textContent=!good?(lesson.what==='paper'?'That didn’t look like blank paper. Move me and try again.':'I can’t see your line. Put my middle right on it and try again.')
     :lesson.what==='paper'?'That’s blank paper! Now put me on your line.':'That’s your line! I’m ready to go.';
-  if(good)burst(Math.min(W*.31,240),H*.5,40,css(ink));
+  if(good)burst(X,H*.5,40,css(ink));
   lesson=null;
 }
 const fresh=()=>online&&status&&Date.now()-lastStatus<STALE_MS;
@@ -226,7 +237,7 @@ function draw(){
     :s==='following'?`Following the ${c} line`
     :s==='searching'?`Where did the ${c} line go? Looking…`
     :s==='lost'?`I can’t find the ${c} line. Put me back on it and press Go.`
-    :s==='busy'?'Hold on, I’m using my attachment.'
+    :s==='busy'?(!hasGrabber()?'Hold on, I’m using my attachment.':status.distance_cm>GRAB_CM?'Moving in to scoop it up':'Scooping it up and over my back!')
     :s==='blocked'?'Something is in the way. Waiting for it to move.'
     :'The robot needs a grown-up’s help.');
   const seen=ok&&(colorOf(status.seen)?.name||(status.seen==='none'?'No line':'Not sure'));
@@ -237,7 +248,7 @@ function draw(){
   const act=want==='go'||(ok&&s!=='stopped'&&s!=='lost')?'stop':'go';
   if(shown!==act){shown=act;$('go').dataset.do=act;put('go-text',act==='go'?'Go':'Stop');squash=1}
   $('go').disabled=!ok&&act==='go';
-  $('pretend').hidden=isReal;
+  $('pretend').hidden=isReal;if(!isReal)$('sim-block').setAttribute('aria-pressed',!!robot?.box);
   $('teach').hidden=!Number.isFinite(status?.match);
   $('learn-paper').disabled=$('learn-line').disabled=!ok||!!lesson||!['stopped','lost'].includes(s);
   document.querySelectorAll('#colors button').forEach(b=>{b.disabled=!ok;b.setAttribute('aria-pressed',ok&&b.dataset.id===status.target)});
@@ -249,11 +260,11 @@ function lists(){
     b.style.setProperty('--c',safeHex(c.hex));b.dataset.id=c.id;b.innerHTML=PEN;n.textContent=c.name;b.append(n);
     b.onclick=()=>say({type:'set_color',color:c.id});return b}));
   const tools=info?.attachments||[];
-  if(!tools.length){const p=document.createElement('p');p.textContent='Nothing attached yet. Buttons for a lifter or other tool will show up here.';$('tools').replaceChildren(p)}
+  if(!tools.length){const p=document.createElement('p');p.textContent='Nothing attached yet. Buttons for the grabber or another tool will show up here.';$('tools').replaceChildren(p)}
   else $('tools').replaceChildren(...tools.map(t=>{const d=document.createElement('div');d.className='row';
     const n=document.createElement('strong');n.textContent=t.name;d.append(n);
     for(const a of t.actions||[]){const b=document.createElement('button');b.textContent=a.name;b.dataset.tool=t.id;b.dataset.id=a.id;
-      b.onclick=()=>say({type:'attachment',id:t.id,action:a.id});d.append(b)}
+      b.onclick=()=>{say({type:'attachment',id:t.id,action:a.id});if(t.id==='grabber'&&!arm.on&&status?.state==='stopped')arm.start(true)};d.append(b)}
     return d}));
   draw();
 }
@@ -266,7 +277,7 @@ const toggle=(b,v)=>b.setAttribute('aria-pressed',v);
 $('sim-block').onclick=e=>{robot.box=!robot.box;robot.gap=45;toggle(e.currentTarget,robot.box)};
 $('sim-cross').onclick=()=>{robot.crossUntil=Date.now()+3000};
 $('sim-lose').onclick=()=>{robot.lostUntil=Date.now()+3000};
-$('sim-tool').onclick=e=>{robot.tool=!robot.tool;toggle(e.currentTarget,robot.tool);robot.info()};
+$('sim-tool').onclick=e=>{robot.tool=!robot.tool;robot.grab=0;robot.done=false;toggle(e.currentTarget,robot.tool);robot.info()};
 
 /* Connection */
 const cleanAddr=v=>v.trim().replace(/^\w+:\/\//,'').replace(/\/.*$/,'');
@@ -277,17 +288,33 @@ $('addr').onkeydown=e=>{if(e.key==='Enter')$('connect').click()};
 $('use-sim').onclick=()=>use('');
 
 /* ---------- The picture. Line color, the light under the robot, the distance to
-   the thing ahead and the lifter are live reports; the rest is for show. ---------- */
+   the thing ahead are live reports. The robot says when its grabber is working,
+   not the angle of its arm, so the scoop plays a timed swing. The rest is for show. ---------- */
 const cv=$('scene'),g=cv.getContext('2d'),calm=matchMedia('(prefers-reduced-motion:reduce)');
 const rgbOf=h=>[1,3,5].map(i=>parseInt(safeHex(h).slice(i,i+2),16));
 const css=c=>`rgb(${c.map(Math.round).join()})`,mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
 const WHITE=[255,255,255],NIGHT=[23,20,31];
-let W=400,H=300,scale=1,travel=0,speed=0,spin=0,tilt=0,sway=0,swayV=0,lift=0,squash=0,then=performance.now();
+let W=400,H=300,scale=1,travel=0,speed=0,spin=0,tilt=0,sway=0,swayV=0,squash=0,X=120,then=performance.now();
 let ink=rgbOf('#f2453d'),bits=[],lastTarget=null,thing={x:0,show:0,bot:false};
 function size(){const w=cv.clientWidth,h=cv.clientHeight,d=Math.min(2,devicePixelRatio||1);
   if(!w||!h)return;
   scale=Math.min(h/300,w/350);W=w/scale;H=h/scale;cv.width=w*d;cv.height=h*d;scale*=d}
 const ro=new ResizeObserver(size);ro.observe(cv);size();
+/* The grabber: one servo turns bent arms on an axle in front of the nose. Turn 0 =
+   bucket low in front, 1 = tipped onto the slide. The first part of the turn only
+   closes the thumb on the object, and the last part opens it again. */
+const AXLE=[76,-84],GRIP=.14,FLIP=[[0,0],[2.2,1],[3.2,1],[5.2,0]];
+const arm={on:false,t:0,turn:0,manual:false,cargo:false,sliding:null,
+  start(manual){if(calm.matches)return;this.on=true;this.t=0;this.manual=manual;this.cargo=false},
+  rest(){this.on=false;this.turn=0;this.cargo=false},
+  step(dt){if(!this.on)return;this.t+=dt;
+    const i=FLIP.findIndex(k=>k[0]>this.t);if(i<0)return this.rest();
+    const [t0,a]=FLIP[i-1],[t1,b]=FLIP[i],p=(this.t-t0)/(t1-t0);this.turn=a+(b-a)*p*p*(3-2*p)},
+  angle(){return -Math.max(0,(this.turn-GRIP)/(1-GRIP))*3.054},
+  thumb(){return Math.min(1,this.turn/GRIP,(1-this.turn)/.08)}};
+const HELD=[57,61],inBucket=()=>{const r=arm.angle(),[x,y]=HELD;return[AXLE[0]+x*Math.cos(r)-y*Math.sin(r),AXLE[1]+x*Math.sin(r)+y*Math.cos(r),r]};
+const slideY=x=>-138+(28-x)*.466;
+let dropped=[],wasGrabbing=false;
 const box=(x,y,w,h,r,fill)=>{r=Math.min(r,w/2,h/2);g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();if(fill){g.fillStyle=fill;g.fill()}};
 const oval=(x,y,a,b,fill)=>{g.beginPath();g.ellipse(x,y,a,b,0,0,7);g.fillStyle=fill;g.fill()};
 const poly=(p,fill)=>{g.beginPath();p.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.closePath();g.fillStyle=fill;g.fill()};
@@ -348,11 +375,10 @@ function bot(mood,t,light){
   // far wheels, then the light the color sensor throws on the paper
   g.save();g.translate(9,-7);wheel(-38,15);wheel(38,15);g.restore();
   if(light){g.globalAlpha=.45+.15*Math.sin(t*5);poly([[-7,-16],[7,-16],[20,1],[-20,1]],light);g.globalAlpha=1}
-  if(info?.attachments?.some(a=>a.id==='lift')){ // lifter mast and fork
-    box(68,-78,7,72,3,'#3a3547');const y=-9-lift*52;box(64,y-12,14,16,4,accent);box(70,y,36,6,3,'#3a3547')}
+  if(hasGrabber()){slide();boom()}
   g.save();g.translate(0,Math.abs(speed)>5&&!calm.matches?Math.sin(t*17)*1.1:0);
-  g.save();g.translate(-18,-108);g.rotate(sway);g.strokeStyle='#3a3547';g.lineWidth=4;g.lineCap='round';g.beginPath();g.moveTo(0,4);g.lineTo(0,-20);g.stroke();
-  oval(0,-25,7,7,accent);oval(-2,-27,2.2,2.2,'#fff9');g.restore();
+  if(!hasGrabber()){g.save();g.translate(-18,-108);g.rotate(sway);g.strokeStyle='#3a3547';g.lineWidth=4;g.lineCap='round';g.beginPath();g.moveTo(0,4);g.lineTo(0,-20);g.stroke();
+  oval(0,-25,7,7,accent);oval(-2,-27,2.2,2.2,'#fff9');g.restore()}
   box(-36,-113,96,68,24,'#fff');
   g.save();box(-36,-113,96,68,24);g.clip();g.fillStyle=shade;g.fillRect(-36,-113,13,68);g.fillRect(-36,-54,96,10);g.restore();
   box(-17,-104,70,46,16,'#1d1929');face(mood,t);
@@ -361,6 +387,27 @@ function bot(mood,t,light){
   box(57,-46,15,22,6,'#1d1929');oval(68,-35,4,6,'#c9fff0');
   g.restore();
   wheel(-38,18);wheel(38,18);
+}
+function toy(x,y,r){g.save();g.translate(x,y);g.rotate(r);box(-17,-17,34,34,7,'#6a4cf0');box(-17,8,34,9,5,'#4d33c4');
+  poly([[0,-11],[3,-4],[10,-3],[5,2],[6,8],[0,5],[-6,8],[-5,2],[-10,-3],[-3,-4]],'#ffe27a');g.restore()}
+function slide(){ // the chute over the robot's back
+  g.strokeStyle='#8b859c';g.lineWidth=7;g.lineCap='round';g.beginPath();g.moveTo(-58,-94);g.lineTo(-50,-46);g.moveTo(-44,-100);g.lineTo(-30,-46);g.stroke();
+  if(arm.sliding)toy(arm.sliding.x,slideY(arm.sliding.x)-19,arm.sliding.r);
+  poly([[30,-147],[30,-131],[-88,-76],[-88,-92]],'#b9b4c8');poly([[30,-136],[30,-131],[-88,-76],[-88,-81]],'#8b859c');
+}
+function boom(){
+  g.lineJoin=g.lineCap='round';
+  g.strokeStyle='#c4481f';g.lineWidth=13;g.beginPath();g.moveTo(56,-30);g.lineTo(62,-62);g.lineTo(...AXLE);g.stroke(); // bracket on the nose
+  if(arm.cargo)toy(...inBucket());
+  g.save();g.translate(...AXLE);g.rotate(arm.angle());
+  poly([[30,24],[46,30],[52,74],[62,80],[30,80]],'#ffc54d');poly([[30,24],[37,26],[37,80],[30,80]],'#dc8a1d');
+  g.save();g.translate(36,27);g.rotate(-.75+arm.thumb()*.93); // thumb
+  g.strokeStyle='#dc8a1d';g.lineWidth=11;g.beginPath();g.moveTo(0,0);g.lineTo(40,4);g.lineTo(46,20);g.stroke();
+  g.strokeStyle='#ffc54d';g.lineWidth=6;g.stroke();g.restore();
+  const bend=()=>{g.beginPath();g.moveTo(0,0);g.lineTo(27,16);g.lineTo(38,60);g.stroke()};
+  g.strokeStyle='#c4481f';g.lineWidth=14;bend();g.strokeStyle='#ff6f3c';g.lineWidth=9;bend();
+  for(const p of [[36,27],[38,60]])oval(...p,4,4,'#17141f');
+  g.restore();oval(...AXLE,10,10,'#17141f');oval(...AXLE,5,5,'#efecf6');
 }
 function crate(){box(0,-58,58,58,4,'#ffb443');poly([[2,-57],[14,-70],[70,-70],[57,-57]],'#ffd58a');poly([[57,-57],[70,-70],[70,-13],[57,-1]],'#dc8a1d');
   g.fillStyle='#fff3d6';g.fillRect(22,-58,13,58);poly([[22,-57],[34,-70],[47,-70],[35,-57]],'#fff8e8')}
@@ -373,15 +420,15 @@ function frame(now){
   const target=colorOf(ok&&status.target),ease=k=>1-Math.exp(-k*dt);
   if(target){const c=rgbOf(target.hex);ink=still?c:mix(ink,c,ease(6));
     if(lastTarget!==target.id){document.body.style.setProperty('--m',safeHex(target.hex));
-      if(lastTarget)burst(Math.min(W*.31,240),H*.66,26,css(c));lastTarget=target.id}}
-  const want=s==='following'&&!still?105:0,before=speed;
+      if(lastTarget)burst(X,H*.66,26,css(c));lastTarget=target.id}}
+  const creeping=s==='busy'&&hasGrabber()&&!arm.on&&status.distance_cm>GRAB_CM;
+  const want=still?0:s==='following'?105:creeping?32:0,before=speed;
   speed+=(want-speed)*ease(want?3:9);travel+=speed*dt;spin+=speed*dt/18;
   tilt+=(((before-speed)*.012)-tilt)*ease(12);
   swayV+=(-sway*90-swayV*5+(before-speed)*3)*dt;sway=Math.max(-.6,Math.min(.6,sway+swayV*dt));
-  const up=ok&&status.attachments?.lift==='up'?1:0;lift=still?up:lift+(up-lift)*ease(3.5);
 
   g.setTransform(scale,0,0,scale,0,0);
-  const horizon=H*.5,ground=H*.7,X=Math.min(W*.31,240);
+  const horizon=H*.5,ground=H*.7,home=Math.min(W*(hasGrabber()?.37:.31),240);X+=(home-X)*(still?1:ease(5));
   backdrop(horizon);dots(horizon,ground);
 
   // With no line under the sensor, the drawn line stops behind the robot.
@@ -391,23 +438,38 @@ function frame(now){
   g.lineWidth=13;g.lineCap=g.lineJoin='round';g.stroke();
 
   const y=ground+wave(X+travel)+9,hunt=s==='searching'&&!still?Math.sin(t*4)*7:0;
+  const grabbing=hasGrabber()&&s==='busy'&&!creeping;
+  if(grabbing&&!wasGrabbing&&!(arm.on&&arm.t>0))arm.start(false);
+  if(ok)wasGrabbing=grabbing||(wasGrabbing&&s==='stopped'); // a stopped swing carries on after the next Go
+  if(!hasGrabber()){arm.rest();arm.sliding=null}
+  else if(ok&&(arm.manual||s!=='stopped'))arm.step(dt);
   const x0=X+82,cm=ok&&Number.isFinite(status.distance_cm)?status.distance_cm:null,near=cm!==null&&cm<=60;
   if(near){const x=x0+cm*(W-x0-62)/60;
     if(thing.show<.05){thing.x=x;thing.bot=!isReal&&robot.crossUntil>Date.now()}
-    thing.x+=(x-thing.x)*ease(9)}
-  thing.show=still?+near:thing.show+(near-thing.show)*ease(near?9:7);
+    // With a grabber, things stop right in front of the open bucket.
+    const spot=hasGrabber()?Math.max(x,X+AXLE[0]+HELD[0]-17):x;thing.x+=(spot-thing.x)*ease(9);
+    if(arm.on&&arm.t<1.2&&arm.turn>=GRIP&&!arm.cargo&&cm<=GRAB_CM){arm.cargo=true;thing.show=0}}
+  const lifted=arm.on&&(arm.cargo||arm.t>.6);
+  if(arm.cargo&&arm.t>2.4){arm.cargo=false;arm.sliding={x:inBucket()[0],v:0,r:arm.angle()}}
+  if(arm.sliding){const o=arm.sliding;o.v+=170*dt;o.x-=o.v*dt;o.r+=(-3.578-o.r)*ease(12);
+    if(o.x<-92){dropped.push({x:X+o.x,y:y+slideY(o.x)-19,vx:-o.v*.6,vy:o.v*.4,r:o.r,hops:0});arm.sliding=null}}
+  const seen=near&&!lifted;thing.show=still?+seen:thing.show+(seen-thing.show)*ease(seen?9:7);
 
   // Echo rings from the distance sensor
-  if(ok&&s!=='stopped'&&s!=='lost'&&s!=='error'&&!still){g.lineWidth=4;g.lineCap='round';
+  if(ok&&s!=='stopped'&&s!=='lost'&&s!=='error'&&!arm.on&&!still){g.lineWidth=4;g.lineCap='round';
     const reach=near?Math.max(16,thing.x-x0+6):110;
     for(let i=0;i<3;i++){const p=(t*.9+i/3)%1;g.globalAlpha=(1-p)*.8;g.strokeStyle=near?'#d91c3c':css(mix(ink,NIGHT,.25));
       g.beginPath();g.arc(X+66+hunt,y-35,12+p*reach,-.42,.42);g.stroke()}g.globalAlpha=1}
 
-  if(thing.show>.02){const e=thing.show,hop=near?Math.sin(e*Math.PI)*26:0;
+  if(thing.show>.02){const e=thing.show,hop=seen?Math.sin(e*Math.PI)*26:0;
     g.save();g.globalAlpha=Math.min(1,e*1.6);
-    g.translate(thing.x,ground+14-hop+(thing.bot?(1-e)*(near?-30:40):0));
-    oval(34,2+hop,44,8,'#17141f22');g.scale(1,.75+.25*e);thing.bot?rival(t):crate();g.restore()}
+    g.translate(thing.x,ground+14-hop+(thing.bot?(1-e)*(seen?-30:40):0));
+    oval(34,2+hop,44,8,'#17141f22');g.scale(1,.75+.25*e);thing.bot?rival(t):hasGrabber()?toy(17,-17,0):crate();g.restore()}
 
+  dropped=dropped.filter(d=>d.x>-40);
+  for(const d of dropped){const floor=ground+4;d.vy+=620*dt;d.y+=d.vy*dt;d.x+=(d.vx-speed)*dt;
+    if(d.y>floor){d.y=floor;if(d.vy>60&&d.hops++<2){d.vy*=-.35;d.vx*=.4}else d.vy=d.vx=0;d.r=-Math.PI}
+    oval(d.x,floor+16,20,4,'#17141f22');toy(d.x,d.y,d.r)}
   oval(X+4+hunt,y,80,11,'#17141f26');
   g.save();g.translate(X+hunt,y);g.rotate(tilt);
   if(squash>0){squash=Math.max(0,squash-dt*2.6);const q=Math.sin(squash*Math.PI*2)*squash*.13;g.scale(1+q,1-q)}
