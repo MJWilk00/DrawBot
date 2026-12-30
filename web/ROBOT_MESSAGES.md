@@ -30,8 +30,8 @@ Ignore any type or field you don't know, so that either side can grow later.
 ```
 
 The page builds its color and attachment buttons from this list, so a new attachment needs no page change.
-The picture also draws the attachment with id `grabber`. Its scoop swings when `state` is `busy` and `distance_cm` is 8 or less
-or `null`. The swing is timed, about 4 seconds, and does not show the arm's real angle.
+The picture also draws the attachment with id `grabber`. Its bucket swings when `state` is `busy` and `distance_cm` is 8 or less
+or `null`. The swing is timed, about 5 seconds, and does not show the arm's real angle.
 `colors` may be left out: the page then offers red, blue, green and black.
 
 `status`, about 5 times a second, and right after any command:

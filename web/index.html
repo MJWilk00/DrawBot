@@ -137,11 +137,11 @@ class PretendRobot{
     if(m.type==='learn'&&!this.running)this.lostUntil=m.what==='paper'?Date.now()+2500:0;
     if(m.type==='hello')this.info();
     if(m.type!=='ping')this.tick(0)}
-  startGrab(manual){this.grab=4.2;this.manual=manual;this.done=false}
+  startGrab(manual){this.grab=5.2;this.manual=manual;this.done=false}
   tick(dt=.2){const now=Date.now(),lost=now<this.lostUntil,crossing=now<this.crossUntil;
     // The scoop: watch the box, creep up to it, then flip it over the back. Stop freezes it halfway.
     if(this.grab&&(this.running||this.manual)){this.grab=Math.max(0,this.grab-dt);
-      if(this.box&&this.gap<=8&&this.grab<2.6)this.box=false;
+      if(this.box&&this.gap<=8&&this.grab<4.5)this.box=false;
       if(!this.grab){this.done=true;this.watch=0}}
     let near=crossing?10:this.box?this.gap:null;
     const blocked=near!==null&&near<=12;
@@ -296,16 +296,20 @@ function size(){const w=cv.clientWidth,h=cv.clientHeight,d=Math.min(2,devicePixe
   if(!w||!h)return;
   scale=Math.min(h/300,w/350);W=w/scale;H=h/scale;cv.width=w*d;cv.height=h*d;scale*=d}
 const ro=new ResizeObserver(size);ro.observe(cv);size();
-/* The grabber: one servo turns a bent boom on an axle, like an excavator.
-   Swing 0 = scoop on the paper in front, 1 = flipped over behind the robot. */
-const PARK=.56,AXLE=[4,-49],FLIP=[[0,PARK],[.9,0],[1.4,0],[3,1],[3.35,1],[4.2,PARK]];
-const arm={on:false,t:0,swing:PARK,manual:false,cargo:null,
-  start(manual){if(calm.matches)return;this.on=true;this.t=0;this.manual=manual;this.cargo=null},
+/* The grabber: one servo turns bent arms on an axle in front of the nose. Turn 0 =
+   bucket low in front, 1 = tipped onto the slide. The first part of the turn only
+   closes the thumb on the object, and the last part opens it again. */
+const AXLE=[76,-84],GRIP=.14,FLIP=[[0,0],[2.2,1],[3.2,1],[5.2,0]];
+const arm={on:false,t:0,turn:0,manual:false,cargo:false,sliding:null,
+  start(manual){if(calm.matches)return;this.on=true;this.t=0;this.manual=manual;this.cargo=false},
+  rest(){this.on=false;this.turn=0;this.cargo=false},
   step(dt){if(!this.on)return;this.t+=dt;
-    const i=FLIP.findIndex(k=>k[0]>this.t);
-    if(i<0){this.on=false;this.swing=PARK;return}
-    const [t0,a]=FLIP[i-1],[t1,b]=FLIP[i],p=(this.t-t0)/(t1-t0);this.swing=a+(b-a)*p*p*(3-2*p)}};
-const inScoop=()=>{const r=-arm.swing*Math.PI,x=108,y=29;return[AXLE[0]+x*Math.cos(r)-y*Math.sin(r),AXLE[1]+x*Math.sin(r)+y*Math.cos(r),r]};
+    const i=FLIP.findIndex(k=>k[0]>this.t);if(i<0)return this.rest();
+    const [t0,a]=FLIP[i-1],[t1,b]=FLIP[i],p=(this.t-t0)/(t1-t0);this.turn=a+(b-a)*p*p*(3-2*p)},
+  angle(){return -Math.max(0,(this.turn-GRIP)/(1-GRIP))*3.054},
+  thumb(){return Math.min(1,this.turn/GRIP,(1-this.turn)/.08)}};
+const HELD=[57,61],inBucket=()=>{const r=arm.angle(),[x,y]=HELD;return[AXLE[0]+x*Math.cos(r)-y*Math.sin(r),AXLE[1]+x*Math.sin(r)+y*Math.cos(r),r]};
+const slideY=x=>-138+(28-x)*.466;
 let dropped=[],wasGrabbing=false;
 const box=(x,y,w,h,r,fill)=>{r=Math.min(r,w/2,h/2);g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();if(fill){g.fillStyle=fill;g.fill()}};
 const oval=(x,y,a,b,fill)=>{g.beginPath();g.ellipse(x,y,a,b,0,0,7);g.fillStyle=fill;g.fill()};
@@ -367,10 +371,10 @@ function bot(mood,t,light){
   // far wheels, then the light the color sensor throws on the paper
   g.save();g.translate(9,-7);wheel(-38,15);wheel(38,15);g.restore();
   if(light){g.globalAlpha=.45+.15*Math.sin(t*5);poly([[-7,-16],[7,-16],[20,1],[-20,1]],light);g.globalAlpha=1}
-  if(hasGrabber())boom();
+  if(hasGrabber()){slide();boom()}
   g.save();g.translate(0,Math.abs(speed)>5&&!calm.matches?Math.sin(t*17)*1.1:0);
-  g.save();g.translate(-18,-108);g.rotate(sway);g.strokeStyle='#3a3547';g.lineWidth=4;g.lineCap='round';g.beginPath();g.moveTo(0,4);g.lineTo(0,-20);g.stroke();
-  oval(0,-25,7,7,accent);oval(-2,-27,2.2,2.2,'#fff9');g.restore();
+  if(!hasGrabber()){g.save();g.translate(-18,-108);g.rotate(sway);g.strokeStyle='#3a3547';g.lineWidth=4;g.lineCap='round';g.beginPath();g.moveTo(0,4);g.lineTo(0,-20);g.stroke();
+  oval(0,-25,7,7,accent);oval(-2,-27,2.2,2.2,'#fff9');g.restore()}
   box(-36,-113,96,68,24,'#fff');
   g.save();box(-36,-113,96,68,24);g.clip();g.fillStyle=shade;g.fillRect(-36,-113,13,68);g.fillRect(-36,-54,96,10);g.restore();
   box(-17,-104,70,46,16,'#1d1929');face(mood,t);
@@ -378,21 +382,28 @@ function bot(mood,t,light){
   g.save();box(-64,-51,130,37,17);g.clip();g.fillStyle=shade;g.fillRect(-64,-24,130,10);g.fillStyle=accent;g.fillRect(-64,-38,130,7);g.restore();
   box(57,-46,15,22,6,'#1d1929');oval(68,-35,4,6,'#c9fff0');
   g.restore();
-  if(hasGrabber()){oval(...AXLE,10,10,'#17141f');oval(...AXLE,5,5,'#ffb443')}
   wheel(-38,18);wheel(38,18);
 }
 function toy(x,y,r){g.save();g.translate(x,y);g.rotate(r);box(-17,-17,34,34,7,'#6a4cf0');box(-17,8,34,9,5,'#4d33c4');
   poly([[0,-11],[3,-4],[10,-3],[5,2],[6,8],[0,5],[-6,8],[-5,2],[-10,-3],[-3,-4]],'#ffe27a');g.restore()}
+function slide(){ // the chute over the robot's back
+  g.strokeStyle='#8b859c';g.lineWidth=7;g.lineCap='round';g.beginPath();g.moveTo(-58,-94);g.lineTo(-50,-46);g.moveTo(-44,-100);g.lineTo(-30,-46);g.stroke();
+  if(arm.sliding)toy(arm.sliding.x,slideY(arm.sliding.x)-19,arm.sliding.r);
+  poly([[30,-147],[30,-131],[-88,-76],[-88,-92]],'#b9b4c8');poly([[30,-136],[30,-131],[-88,-76],[-88,-81]],'#8b859c');
+}
 function boom(){
-  if(arm.cargo)toy(...inScoop());
-  g.save();g.translate(...AXLE);g.rotate(-arm.swing*Math.PI);g.lineJoin=g.lineCap='round';
-  const bend=()=>{g.beginPath();g.moveTo(0,0);g.quadraticCurveTo(42,-46,78,-34);g.lineTo(92,6)};
-  g.strokeStyle='#dc8a1d';g.lineWidth=18;bend();g.stroke();g.strokeStyle='#ffb443';g.lineWidth=12;bend();g.stroke();
-  oval(78,-33,4.5,4.5,'#17141f');
-  g.beginPath();g.moveTo(84,2);g.lineTo(100,2);g.quadraticCurveTo(96,30,106,37);g.lineTo(138,42);g.lineTo(138,49);g.lineTo(100,49);g.quadraticCurveTo(76,44,84,2);g.closePath();g.fillStyle='#3a3547';g.fill();
-  g.globalAlpha=.55;poly([[95,8],[124,30],[136,44],[102,44]],'#5b5470');g.globalAlpha=1; // near side of the scoop
-  for(const x of [128,136])poly([[x-4,42],[x+9,45],[x-4,49]],'#efecf6');
-  oval(92,7,4.5,4.5,'#ffb443');g.restore();
+  g.lineJoin=g.lineCap='round';
+  g.strokeStyle='#c4481f';g.lineWidth=13;g.beginPath();g.moveTo(56,-30);g.lineTo(62,-62);g.lineTo(...AXLE);g.stroke(); // bracket on the nose
+  if(arm.cargo)toy(...inBucket());
+  g.save();g.translate(...AXLE);g.rotate(arm.angle());
+  poly([[30,24],[46,30],[52,74],[62,80],[30,80]],'#ffc54d');poly([[30,24],[37,26],[37,80],[30,80]],'#dc8a1d');
+  g.save();g.translate(36,27);g.rotate(-.75+arm.thumb()*.93); // thumb
+  g.strokeStyle='#dc8a1d';g.lineWidth=11;g.beginPath();g.moveTo(0,0);g.lineTo(40,4);g.lineTo(46,20);g.stroke();
+  g.strokeStyle='#ffc54d';g.lineWidth=6;g.stroke();g.restore();
+  const bend=()=>{g.beginPath();g.moveTo(0,0);g.lineTo(27,16);g.lineTo(38,60);g.stroke()};
+  g.strokeStyle='#c4481f';g.lineWidth=14;bend();g.strokeStyle='#ff6f3c';g.lineWidth=9;bend();
+  for(const p of [[36,27],[38,60]])oval(...p,4,4,'#17141f');
+  g.restore();oval(...AXLE,10,10,'#17141f');oval(...AXLE,5,5,'#efecf6');
 }
 function crate(){box(0,-58,58,58,4,'#ffb443');poly([[2,-57],[14,-70],[70,-70],[57,-57]],'#ffd58a');poly([[57,-57],[70,-70],[70,-13],[57,-1]],'#dc8a1d');
   g.fillStyle='#fff3d6';g.fillRect(22,-58,13,58);poly([[22,-57],[34,-70],[47,-70],[35,-57]],'#fff8e8')}
@@ -413,7 +424,7 @@ function frame(now){
   swayV+=(-sway*90-swayV*5+(before-speed)*3)*dt;sway=Math.max(-.6,Math.min(.6,sway+swayV*dt));
 
   g.setTransform(scale,0,0,scale,0,0);
-  const horizon=H*.5,ground=H*.7,home=Math.min(W*(hasGrabber()?.41:.31),240);X+=(home-X)*(still?1:ease(5));
+  const horizon=H*.5,ground=H*.7,home=Math.min(W*(hasGrabber()?.37:.31),240);X+=(home-X)*(still?1:ease(5));
   backdrop(horizon);dots(horizon,ground);
 
   // With no line under the sensor, the drawn line stops behind the robot.
@@ -426,16 +437,18 @@ function frame(now){
   const grabbing=hasGrabber()&&s==='busy'&&!creeping;
   if(grabbing&&!wasGrabbing&&!(arm.on&&arm.t>0))arm.start(false);
   if(ok)wasGrabbing=grabbing||(wasGrabbing&&s==='stopped'); // a stopped swing carries on after the next Go
-  if(!hasGrabber()){arm.on=false;arm.swing=PARK;arm.cargo=null}
+  if(!hasGrabber()){arm.rest();arm.sliding=null}
   else if(ok&&(arm.manual||s!=='stopped'))arm.step(dt);
   const x0=X+82,cm=ok&&Number.isFinite(status.distance_cm)?status.distance_cm:null,near=cm!==null&&cm<=60;
   if(near){const x=x0+cm*(W-x0-62)/60;
     if(thing.show<.05){thing.x=x;thing.bot=!isReal&&robot.crossUntil>Date.now()}
-    // With a grabber, things sit just past the lowered scoop.
-    const spot=hasGrabber()?Math.max(x,X+143):x;thing.x+=(spot-thing.x)*ease(9);
-    if(arm.on&&arm.t>.9&&arm.t<1.4&&!arm.cargo&&cm<=GRAB_CM){thing.x-=dt*90;if(arm.t>1.25){arm.cargo=true;thing.show=0}}}
-  const lifted=arm.on&&(arm.cargo||arm.t>1.25);
-  if(arm.cargo&&(arm.t>2.95||!arm.on)){const[a,b,r]=inScoop();arm.cargo=null;dropped.push({x:X+a,y:ground+wave(X+travel)+9+b,vx:-40,vy:0,r,hops:0})}
+    // With a grabber, things stop right in front of the open bucket.
+    const spot=hasGrabber()?Math.max(x,X+AXLE[0]+HELD[0]-17):x;thing.x+=(spot-thing.x)*ease(9);
+    if(arm.on&&arm.t<1.2&&arm.turn>=GRIP&&!arm.cargo&&cm<=GRAB_CM){arm.cargo=true;thing.show=0}}
+  const lifted=arm.on&&(arm.cargo||arm.t>.6);
+  if(arm.cargo&&arm.t>2.4){arm.cargo=false;arm.sliding={x:inBucket()[0],v:0,r:arm.angle()}}
+  if(arm.sliding){const o=arm.sliding;o.v+=170*dt;o.x-=o.v*dt;o.r+=(-3.578-o.r)*ease(12);
+    if(o.x<-92){dropped.push({x:X+o.x,y:y+slideY(o.x)-19,vx:-o.v*.6,vy:o.v*.4,r:o.r,hops:0});arm.sliding=null}}
   const seen=near&&!lifted;thing.show=still?+seen:thing.show+(seen-thing.show)*ease(seen?9:7);
 
   // Echo rings from the distance sensor
@@ -452,7 +465,7 @@ function frame(now){
   dropped=dropped.filter(d=>d.x>-40);
   for(const d of dropped){const floor=ground+4;d.vy+=620*dt;d.y+=d.vy*dt;d.x+=(d.vx-speed)*dt;
     if(d.y>floor){d.y=floor;if(d.vy>60&&d.hops++<2){d.vy*=-.35;d.vx*=.4}else d.vy=d.vx=0;d.r=-Math.PI}
-    oval(d.x,floor+16,20,4,'#17141f22');toy(d.x,d.y,d.r+Math.PI)}
+    oval(d.x,floor+16,20,4,'#17141f22');toy(d.x,d.y,d.r)}
   oval(X+4+hunt,y,80,11,'#17141f26');
   g.save();g.translate(X+hunt,y);g.rotate(tilt);
   if(squash>0){squash=Math.max(0,squash-dt*2.6);const q=Math.sin(squash*Math.PI*2)*squash*.13;g.scale(1+q,1-q)}
