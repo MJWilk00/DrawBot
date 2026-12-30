@@ -4,6 +4,7 @@ namespace drawbot {
 namespace {
 struct Pose { int arm, claw; };
 const Pose kGrabAndHoist[] = {
+    {Grabber::kArmParked, 100},  // already there: lets the wheels come to rest
     {Grabber::kArmParked, 0},  // open the claw
     {0, 0},                    // lower the arm
     {0, Grabber::kClawHold},   // hold the object

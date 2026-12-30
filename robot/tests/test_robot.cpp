@@ -299,7 +299,9 @@ struct SimGrabber : Grabber {
   int droppedAtArm = -1;
   int arm = 0, claw = 100;
   bool beginJoints() override { return true; }
+  bool movedWhileDriving = false;
   void moveJoints(int a, int c) override {
+    if ((a != arm || c != claw) && !world.wheelsStill()) movedWhileDriving = true;
     if (a == 0 && c == kClawHold && claw < c) {
       closed++;
       if (works && !world.discs.empty() && std::abs(world.gapTo(world.discs[0]) - 55) <= 8) {
@@ -335,6 +337,7 @@ static void grabsObjectThenGoesOn() {
     CHECK(g.droppedAtArm == 100);  // behind the robot
     CHECK(closest >= 47 && closest <= 63);
     CHECK(!movedWhileHolding);
+    CHECK(!g.movedWhileDriving);
     CHECK(g.arm == Grabber::kArmParked && g.claw == 100);
     CHECK(r.world.sensor().x > 1050);
   }
@@ -370,6 +373,29 @@ static void givesUpOnObjectItCannotLift() {
   CHECK(closest > 15);
   CHECK(r.robot.state() == RobotState::Blocked);
   CHECK(r.world.wheelsStill());
+}
+
+// The batteries cannot feed wheels and grabber at once, so the page's grab
+// button must not make them overlap either.
+static void grabButtonNeverOverlapsWheels() {
+  for (bool driving : {true, false}) {
+    Run r;
+    SimGrabber g(r.world);
+    r.robot.attach(g);
+    r.world.strokes = {straight("black")};
+    go(r, ColorName::Black, r.world.strokes[0]);
+    Messages messages(r.robot);
+    r.advance(3);
+    if (!driving) r.robot.stop();
+    r.advance(1);
+    messages.receive("{\"type\":\"attachment\",\"id\":\"grabber\",\"action\":\"grab\"}", true, r.world.nowMs());
+    r.advance(1);
+    messages.receive("{\"type\":\"start\"}", true, r.world.nowMs());
+    r.advance(15);
+    CHECK(g.closed == 1);
+    CHECK(!g.movedWhileDriving);
+    CHECK(r.robot.state() == RobotState::Following);
+  }
 }
 
 static void stopWorksDuringGrab() {
@@ -415,6 +441,7 @@ int main() {
       {"grabs an object, then goes on", grabsObjectThenGoesOn},
       {"does not grab a crossing robot", doesNotGrabCrossingRobot},
       {"gives up on an object it cannot lift", givesUpOnObjectItCannotLift},
+      {"grab button never overlaps the wheels", grabButtonNeverOverlapsWheels},
       {"stop works during a grab", stopWorksDuringGrab},
       {"stops when the control page goes silent", stopsWhenPageGoesSilent},
       {"stays stopped when the path clears", staysStoppedWhenPathClears},
