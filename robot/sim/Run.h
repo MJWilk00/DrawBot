@@ -12,6 +12,7 @@ struct Run {
   // Even seeds put the color sensor in the left slot, odd seeds in the right.
   explicit Run(unsigned seed = 1) : world(seed), robot(config, world, world, world) {
     if (seed % 2 == 0) world.body.sensorSide = -world.body.sensorSide;
+    config.sensorOnLeft = world.body.sensorSide < 0;
   }
 
   drawbot::Config config;

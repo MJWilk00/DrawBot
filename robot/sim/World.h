@@ -56,6 +56,7 @@ class World : public drawbot::ColorSensor, public drawbot::DistanceSensor, publi
   uint32_t nowMs() const { return uint32_t(time_ * 1000 + 0.5); }
   Point sensor() const { return at(body.sensorAhead, body.sensorSide); }
   double gapTo(const Disc& d) const; // robot front to surface
+  double sideOf(const Disc& d) const;  // how far right of the robot's middle
   double speed() const { return (vl_ + vr_) / 2; }
   bool wheelsStill() const { return std::abs(vl_) < 1 && std::abs(vr_) < 1; }
 

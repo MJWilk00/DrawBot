@@ -66,6 +66,10 @@ double World::gapTo(const Disc& d) const {
   return std::hypot(d.x - f.x, d.y - f.y) - d.radius;
 }
 
+double World::sideOf(const Disc& d) const {
+  return -(d.x - x) * std::sin(heading) + (d.y - y) * std::cos(heading);
+}
+
 bool World::read(uint16_t& mm) {
   if (!distanceWorks || time_ - distanceAt_ < 0.033) return false;
   distanceAt_ = time_;

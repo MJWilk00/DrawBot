@@ -31,9 +31,12 @@ Use a wide marker. The simulation passes with 10 mm lines, and with 5 mm lines a
 
 ## 4. Following
 
+- [ ] Set `sensorOnLeft` to match the slot that holds the color sensor. True is the left slot, seen from behind.
+- [ ] Wheel balance: on the floor, send `{"type":"test_straight"}` over USB. The robot drives ahead for 3 seconds. If it curves right, lower `kLeftScale` in `src/esp32/ServoWheels.h` a little; if it curves left, lower `kRightScale`. Repeat until it runs nearly straight. Grabbing depends on this: with wheels 16% apart, fewer than half the grabs worked in simulation.
 - [ ] `searchTurnDegPerSec`: time how long a full turn takes during a search, and divide 360 by the seconds. The search angles depend on it.
 - [ ] Wobbles from side to side: lower `steerP`, or raise `steerD` a little.
 - [ ] Runs wide in curves: raise `steerP`, or lower `cruiseDrive` and `curveDrive`.
+- [ ] Turns off at a crossing: raise `holdMs`. Overshoots in tight bends: lower `suddenMs`.
 - [ ] Raise `cruiseDrive` last, in small steps, then repeat step 3.
 
 Low batteries make the servos slower, so tune with charged ones.
@@ -46,13 +49,16 @@ Low batteries make the servos slower, so tune with charged ones.
 - [ ] `kGrabAtMm` in `src/core/Grabber.h`: the robot should come to rest with `distance_cm` at 6 or 7 (60 to 72 mm).
 - [ ] Check that the waiting bucket never shows up in `distance_cm`. The sensor looks through the window in the bucket. If it sees the edge, the robot thinks the way is blocked.
 - [ ] `backUpMs`: before a second try the robot should back up about 50 mm. It cannot see behind itself.
+- [ ] Aiming: the robot turns left and right until a block leaves its view, then faces the middle. If it stops off to one side, check the wheel balance first. If it refuses real blocks, raise `aimMaxDeg` a little.
 - [ ] `watchMs`: how long an object must stand still before it is grabbed.
 
 ## Known limits
 
-- With a grabber, a robot that parks in front, or a hand held still, looks the same as an object after 3 seconds. The sensor only measures distance.
+- With a grabber, a wall is left alone because it is too wide, but a robot parked with a corner toward this one, or a hand held still, can still look like an object.
+- **Blocks on bends can be pushed aside.** The distance sensor looks straight ahead, so in a tight bend it may never see a block on the line. Code cannot fix that. Put blocks on straight or gently curved parts.
 - The distance sensor looks straight ahead in a narrow cone. It can miss a robot that comes in from the side until that robot is in front.
 - The robot has no edge sensor, so it can drive off a table. Use it on the floor.
-- One color sensor follows the edge of a line. On lines that cross in the same color, it may take the other branch.
+- One color sensor goes straight over a crossing at a wide angle, as in a figure eight. Where a line crosses or touches itself at a narrow angle, it may still take the wrong branch. Very sharp corners can take a few seconds of searching, or get lost.
+- A second color sensor is not worth adding yet. In a simple simulated trial it helped a little on narrow crossings (49 of 55 random doodles instead of 44). It would also need extra wiring, because both would have the same address.
 - After an obstacle clears, the robot waits 0.7 seconds and then moves by itself.
 - When it searches near a wall it may stop as "blocked" and wait until it is moved.

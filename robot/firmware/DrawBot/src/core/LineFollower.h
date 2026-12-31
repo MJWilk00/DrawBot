@@ -26,6 +26,9 @@ class LineFollower {
   Drive follow(float match, bool otherInk, uint32_t dtMs);
   Drive search(float match, uint32_t dtMs);
   void startSearch();
+  int bestSide() const { return cfg_.sensorOnLeft ? 1 : -1; }
+  float degPerSec(const Drive& d) const;
+  Drive steer(float turn, float forward, uint32_t dtMs);
 
   const Config& cfg_;
   State state_;
@@ -35,7 +38,16 @@ class LineFollower {
   float recentPeak_;   // highest match lately, fades with time
   uint32_t unseenMs_;
   uint32_t crossingMs_;
+  uint32_t sinceEdgeMs_;  // time since the sensor last saw the edge or less
+  uint32_t holdMs_;       // how long the current hold has lasted
+  bool holding_;
+  bool switching_;        // moving over to the better edge of the line
+  uint32_t steadyMs_;     // time spent well on the edge
+  bool settled_;          // running along the line since the last search
+  float usualTurn_;       // average steering lately: the bend of the line
+  float bentDeg_;         // how far recent steering turned off the line's way
   int sweep_;
+  uint32_t turnAroundLeftMs_;  // the wheels are still changing direction
   int sweepDir_;       // +1 clockwise (right), -1 counterclockwise
   float headingDeg_;   // estimated, relative to where the search began
 };
