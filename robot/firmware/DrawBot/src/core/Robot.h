@@ -25,6 +25,9 @@ class Robot {
 
   void start(uint32_t nowMs);
   void stop();
+  // For balancing the wheels: drives ahead for 3 seconds, ignoring the line.
+  // Still stops for obstacles and failed sensors.
+  void testStraight(uint32_t nowMs);
   void selectColor(ColorName c) { line_.select(c); }
   bool learnPaper();  // only while stopped, sensor over bare paper
   bool learnLine();   // only while stopped, sensor centered on the line
@@ -61,6 +64,8 @@ class Robot {
   RobotState state_;
   const char* fault_;
   bool wheelsReady_;
+  bool testing_;
+  uint32_t testUntil_;
   Rgb raw_;
   bool hasColor_, hasDistance_;
   LineView view_;

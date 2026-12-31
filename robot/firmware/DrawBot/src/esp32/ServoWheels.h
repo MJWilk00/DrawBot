@@ -13,9 +13,9 @@ class ServoWheels : public drawbot::DriveTrain {
     return ok;
   }
   void drive(float left, float right) override {
-    for (ServoOut& s : left_) set(s, left, kLeftNeutralUs);
+    for (ServoOut& s : left_) set(s, left * kLeftScale, kLeftNeutralUs);
     // The right servos are mounted mirrored, so they turn the other way.
-    for (ServoOut& s : right_) set(s, -right, kRightNeutralUs);
+    for (ServoOut& s : right_) set(s, -right * kRightScale, kRightNeutralUs);
   }
   void stop() override {
     for (ServoOut& s : left_) s.off();
@@ -23,9 +23,11 @@ class ServoWheels : public drawbot::DriveTrain {
   }
 
  private:
-  // TUNE all four, see docs/TUNING.md.
+  // TUNE all of these, see docs/TUNING.md.
   static const int kLeftNeutralUs = 1500;
   static const int kRightNeutralUs = 1500;
+  static constexpr float kLeftScale = 1.0f;   // lower the faster side
+  static constexpr float kRightScale = 1.0f;
   static const int kDeadUs = 45;    // pulse change before the wheel moves at all
   static const int kRangeUs = 400;  // further change that gives full speed
 

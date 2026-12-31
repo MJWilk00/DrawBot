@@ -70,6 +70,8 @@ Messages::Reply Messages::receive(const char* json, bool remote, uint32_t nowMs)
     if (!textValue(json, "what", a, sizeof a)) return Reply::None;
     if (strcmp(a, "paper") == 0) robot_.learnPaper();
     if (strcmp(a, "line") == 0) robot_.learnLine();
+  } else if (strcmp(type, "test_straight") == 0) {
+    robot_.testStraight(nowMs);
   } else if (strcmp(type, "attachment") == 0) {
     if (textValue(json, "id", a, sizeof a) && textValue(json, "action", b, sizeof b))
       robot_.runAttachment(a, b);

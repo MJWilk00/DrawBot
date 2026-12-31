@@ -20,7 +20,7 @@ const char* stateText(RobotState s) {
 Robot::Robot(const Config& cfg, ColorSensor& color, DistanceSensor& distance, DriveTrain& wheels)
     : cfg_(cfg), colorSensor_(color), distanceSensor_(distance), wheels_(wheels),
       follower_(cfg_), guard_(cfg_), grab_(cfg_), attachmentCount_(0), state_(RobotState::Stopped),
-      fault_(""), wheelsReady_(false), raw_{0, 0, 0}, hasColor_(false),
+      fault_(""), wheelsReady_(false), testing_(false), testUntil_(0), raw_{0, 0, 0}, hasColor_(false),
       hasDistance_(false), view_{0, false, "none", {1, 1, 1}}, colorAt_(0), distanceAt_(0), stepAt_(0) {}
 
 void Robot::begin(uint32_t nowMs) {
@@ -64,34 +64,40 @@ void Robot::update(uint32_t nowMs) {
     wheels_.stop();
     return;
   }
+  if (testing_) {
+    if (guard_.blocked() || int32_t(nowMs - testUntil_) >= 0) stop();
+    else wheels_.drive(cfg_.cruiseDrive, cfg_.cruiseDrive);
+    return;
+  }
+
   const GrabRoutine::Phase phase =
       grab_.update(guard_.blocked(), guard_.distanceMm(), newDistance, grabber(), nowMs);
-  const bool approach = phase == GrabRoutine::Phase::Approaching && !hold;
   hold = hold || phase == GrabRoutine::Phase::Grabbing;
-  if (hold || (guard_.blocked() && !approach)) {
+  if (!hold && (phase == GrabRoutine::Phase::Aiming || phase == GrabRoutine::Phase::Approaching ||
+                phase == GrabRoutine::Phase::BackingUp)) {
+    // Short, slow moves around an object. The line is ignored meanwhile, and
+    // found again afterwards.
+    const float turn = phase == GrabRoutine::Phase::Aiming ? grab_.aimTurn() * cfg_.aimDrive : 0;
+    float v = 0;
+    if (phase == GrabRoutine::Phase::Approaching) v = cfg_.cruiseDrive * cfg_.approachFactor;
+    if (phase == GrabRoutine::Phase::BackingUp) v = -cfg_.cruiseDrive * cfg_.approachFactor;
+    wheels_.drive(v + turn, v - turn);
+    state_ = RobotState::Approaching;
+    follower_.resume();
+    stepAt_ = nowMs;
+    return;
+  }
+  if (hold || guard_.blocked()) {
     wheels_.stop();
     state_ = hold ? RobotState::Holding : RobotState::Blocked;
     follower_.resume();
     stepAt_ = nowMs;
     return;
   }
-  if (approach && state_ != RobotState::Approaching) {
-    state_ = RobotState::Approaching;
-    follower_.resume();
-    stepAt_ = nowMs;
-  }
   if (!newColor) return;  // keep the last wheel speeds until there is news
 
-  Drive d = follower_.update(view_.match, view_.otherInk, nowMs - stepAt_);
+  const Drive d = follower_.update(view_.match, view_.otherInk, nowMs - stepAt_);
   stepAt_ = nowMs;
-  if (approach) {
-    // Creep along the line. If the line is out of view, go straight instead of
-    // turning to search with an object right in front.
-    if (follower_.state() != LineFollower::State::Following)
-      d.left = d.right = cfg_.cruiseDrive;
-    wheels_.drive(d.left * cfg_.approachFactor, d.right * cfg_.approachFactor);
-    return;
-  }
   switch (follower_.state()) {
     case LineFollower::State::Following: state_ = RobotState::Following; break;
     case LineFollower::State::Searching: state_ = RobotState::Searching; break;
@@ -115,6 +121,14 @@ void Robot::start(uint32_t nowMs) {
   grab_.reset();
   stepAt_ = nowMs;
   state_ = RobotState::Following;
+}
+
+void Robot::testStraight(uint32_t nowMs) {
+  if (!still()) return;
+  start(nowMs);
+  if (state_ != RobotState::Following) return;  // a sensor is not working
+  testing_ = true;
+  testUntil_ = nowMs + 3000;
 }
 
 void Robot::stop() {
@@ -159,6 +173,7 @@ void Robot::setFault(const char* why) {
 }
 
 void Robot::haltAll() {
+  testing_ = false;
   wheels_.stop();
   for (int i = 0; i < attachmentCount_; i++) attachments_[i]->halt();
 }

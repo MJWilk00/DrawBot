@@ -7,6 +7,8 @@ namespace drawbot {
 
 // The robot's side of the messages listed in the control page's
 // ROBOT_MESSAGES.md: one JSON object per message, each with a "type".
+// One extra, for tuning over USB: {"type":"test_straight"} drives ahead for 3
+// seconds.
 // How they travel (Wi-Fi or USB) is decided outside this file.
 class Messages {
  public:
